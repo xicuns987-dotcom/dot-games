@@ -1,0 +1,457 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:dark}body{margin:0}[hidden]{display:none!important}</style></head><body><title>ドット遊戯場</title>
+<meta name="claude:search" content="ブラウザで遊べるドット絵ミニゲームの詰め合わせ。一閃の見切り、ボンバーラリー、手裏剣道場。ひとりでも、5桁のルーム番号でオンライン対戦もできる。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap">
+<style>
+/* layout: a title band, a grid of game cards, and an online lobby; a game opens in a frame under a slim back bar. Night look on purpose. */
+:root{--bg:#17122b;--panel:#241c40;--line:#3a2f61;--ink:#fff4d6;--dim:#a99fc4;--red:#e8453c;--gold:#ffc94a;color-scheme:dark;--f:'DotGothic16',ui-monospace,monospace}
+body{background:var(--bg);color:var(--ink);font-family:var(--f);margin:0}
+[hidden]{display:none!important}
+.wrap{max-width:900px;margin:0 auto;padding-block:24px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:grid;gap:6px;margin-bottom:22px}
+h1{margin:0;font-size:2rem;font-weight:400;letter-spacing:.22em;color:var(--gold);text-wrap:balance}
+h2{margin:0;font-weight:400}
+header p{margin:0;color:var(--dim);font-size:.95rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:18px}
+.card{display:grid;gap:10px;min-width:0;padding:10px 10px 14px;background:var(--panel);border:3px solid var(--ink);box-shadow:5px 5px 0 #000;color:var(--ink);text-decoration:none;transition:transform .12s,box-shadow .12s}
+a.card:hover{transform:translate(-2px,-2px);box-shadow:7px 7px 0 #000}
+a.card:active{transform:translate(3px,3px);box-shadow:2px 2px 0 #000}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.card canvas{width:100%;aspect-ratio:3/2;image-rendering:pixelated;display:block;border:2px solid #000}
+.card h2{font-size:1.25rem;letter-spacing:.08em}
+.card p{margin:0;color:var(--dim);font-size:.88rem;line-height:1.7}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tags span{font-size:.78rem;padding:2px 8px;border:2px solid var(--line);color:var(--gold)}
+.online{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;margin-bottom:22px;padding:14px 16px;background:var(--panel);border:3px solid var(--gold);box-shadow:5px 5px 0 #000;color:var(--ink);text-decoration:none}
+.online b{display:block;font-weight:400;font-size:1.15rem;letter-spacing:.1em;color:var(--gold)}
+.online span{color:var(--dim);font-size:.88rem;line-height:1.6}
+.online em{font-style:normal;padding:8px 16px;background:var(--red);border:3px solid var(--ink);box-shadow:3px 3px 0 #000}
+.bar{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+.back{display:inline-block;color:var(--ink);background:var(--panel);border:3px solid var(--ink);padding:6px 14px;text-decoration:none;box-shadow:3px 3px 0 #000;font-size:.95rem;font:inherit;cursor:pointer}
+.back:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000}
+.bar b{font-weight:400;color:var(--gold);letter-spacing:.12em}
+iframe{display:block;width:100%;height:760px;border:0;background:var(--bg)}
+.soon{display:grid;place-items:center;min-height:200px;border:3px dashed var(--line);color:var(--dim);text-align:center;padding:16px;line-height:1.8}
+/* lobby */
+.panel{display:grid;gap:16px;padding:18px;background:var(--panel);border:3px solid var(--ink);box-shadow:5px 5px 0 #000}
+.panel h2{font-size:1.2rem;letter-spacing:.1em;color:var(--gold)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.lbl{color:var(--dim);font-size:.9rem;width:100%}
+button.pix{font:1rem var(--f);color:var(--ink);background:var(--bg);border:3px solid var(--ink);padding:10px 16px;cursor:pointer;box-shadow:4px 4px 0 #000}
+button.pix:active{transform:translate(3px,3px);box-shadow:1px 1px 0 #000}
+button.pix[aria-pressed=true]{background:var(--red)}
+button.pix.go{background:var(--red)}
+button.pix:disabled{opacity:.45;cursor:default}
+input.pix{font:1.1rem var(--f);color:var(--ink);background:var(--bg);border:3px solid var(--ink);padding:10px 12px;min-width:0;box-shadow:inset 3px 3px 0 #000}
+input.code{width:7.5em;letter-spacing:.35em;text-align:center;font-size:1.4rem}
+.big{font-size:2.6rem;letter-spacing:.35em;color:var(--gold);text-align:center;padding-left:.35em}
+.note{margin:0;color:var(--dim);font-size:.88rem;line-height:1.8}
+.err{margin:0;color:#ff8f86;font-size:.92rem;line-height:1.7}
+.players{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.players li{display:flex;gap:10px;align-items:center;padding:8px 10px;background:var(--bg);border:2px solid var(--line)}
+.players .seat{min-width:3.2em;padding:2px 8px;text-align:center;border:2px solid var(--gold);color:var(--gold);font-size:.85rem}
+.players .nm{flex:1;min-width:0;overflow-wrap:anywhere}
+.players .tag{color:var(--dim);font-size:.82rem}
+.gpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.gpick button{font:1rem var(--f);color:var(--ink);background:var(--bg);border:3px solid var(--line);padding:12px;cursor:pointer;text-align:left;line-height:1.6}
+.gpick button[aria-pressed=true]{border-color:var(--gold);background:#3a1f45}
+.gpick small{display:block;color:var(--dim);font-size:.8rem}
+</style>
+<div class="wrap">
+  <section id="hub">
+    <header>
+      <h1>ドット遊戯場</h1>
+      <p>ブラウザですぐ遊べる、ドット絵のミニゲーム詰め合わせ。</p>
+    </header>
+    <a class="online" href="#online" aria-label="オンライン対戦のロビーを開く">
+      <div><b>オンライン対戦</b><span>5桁のルーム番号で、別々の端末から同じゲームを遊べます。</span></div>
+      <em>ルームへ</em>
+    </a>
+    <div class="grid">
+      <a class="card" href="#ichigeki" aria-label="一閃の見切りを遊ぶ">
+        <canvas id="t1" width="96" height="64"></canvas>
+        <h2>一閃の見切り</h2>
+        <p>合図の「！」が出た瞬間に斬れ。早すぎるとお手つき。0.01秒を争う早押し対決。</p>
+        <div class="tags"><span>5人抜き</span><span>ふたり対戦</span><span>オンライン</span></div>
+      </a>
+      <a class="card" href="#bomber" aria-label="ボンバーラリーを遊ぶ">
+        <canvas id="t2" width="96" height="64"></canvas>
+        <h2>ボンバーラリー</h2>
+        <p>爆弾を羽子板で打ち返せ。縮む輪が重なる瞬間が勝負どころ。2人なら先に3勝、4人なら最後の1人まで。</p>
+        <div class="tags"><span>CPU戦</span><span>4人対戦 ♦</span><span>オンライン</span></div>
+      </a>
+      <a class="card" href="#shuriken" aria-label="手裏剣道場を遊ぶ">
+        <canvas id="t3" width="96" height="64"></canvas>
+        <h2>手裏剣道場</h2>
+        <p>出てきた的をすばやく狙って手裏剣を投げろ。青い味方と爆弾には当てないように。45秒の得点勝負。</p>
+        <div class="tags"><span>ひとり修行</span><span>CPU戦</span><span>オンライン</span></div>
+      </a>
+      <a class="card" href="#ochi" aria-label="崩し床合戦を遊ぶ">
+        <canvas id="t4" width="96" height="64"></canvas>
+        <h2>崩し床合戦</h2>
+        <p>動き回って、相手のいる1列の床を崩して落とせ。足場はだんだん狭くなる。残機3つで、最後の1人まで。</p>
+        <div class="tags"><span>CPU戦</span><span>最大4人</span><span>オンライン</span></div>
+      </a>
+      <a class="card" href="#tama" aria-label="ぱくぱくたまごを遊ぶ">
+        <canvas id="t5" width="96" height="64"></canvas>
+        <h2>ぱくぱくたまご</h2>
+        <p>ボタンを押している間だけ口が開く。リズムに乗って飛んでくるたまごを吸いこめ。黒いボムは吸っちゃダメ。</p>
+        <div class="tags"><span>ひとり</span><span>CPU戦</span><span>最大4人</span><span>オンライン</span></div>
+      </a>
+      <a class="card" href="#star" aria-label="ぶっ飛びスターを遊ぶ">
+        <canvas id="t6" width="96" height="64"></canvas>
+        <h2>ぶっ飛びスター</h2>
+        <p>星に乗って、スティックをはじいて突進。ぶつけて敵をステージの外へ落とそう。50秒で点を稼ぐ。</p>
+        <div class="tags"><span>ひとり</span><span>CPU戦</span><span>最大4人</span><span>オンライン</span></div>
+      </a>
+      <a class="card" href="#gun" aria-label="ズドン大作戦を遊ぶ">
+        <canvas id="t7" width="96" height="64"></canvas>
+        <h2>ズドン大作戦</h2>
+        <p>4人で銃の撃ち合い。長押しでチャージ弾、やまなり弾は爆発が広がる。ジャンプでよけて、カプセルで弾を補充。60秒勝負。</p>
+        <div class="tags"><span>CPU戦</span><span>最大4人</span><span>オンライン</span></div>
+      </a>
+      <div class="soon">つぎのゲームは<br>ここに並びます</div>
+    </div>
+  </section>
+
+  <section id="play" hidden>
+    <div class="bar"><a class="back" href="#home">← ゲーム一覧</a><b id="gname"></b></div>
+    <iframe id="frame" title="ゲーム画面" allow="autoplay"></iframe>
+  </section>
+
+  <section id="online" hidden>
+    <div class="bar"><button class="back" id="oback">← ゲーム一覧</button><b>オンライン対戦</b></div>
+
+    <div class="panel" id="oMenu">
+      <h2>ルームで遊ぶ</h2>
+      <div class="row"><span class="lbl">ニックネーム</span><input class="pix" id="nick" maxlength="8" placeholder="なまえ" autocomplete="off" aria-label="ニックネーム"></div>
+      <p class="err" id="oOff" hidden>オンライン対戦は、この画面にログインした状態で、共有された人だけが使えます。公開リンクだけで開いている場合は使えません。</p>
+      <div class="row">
+        <button class="pix go" id="mkBtn">ルームをつくる</button>
+      </div>
+      <div class="row">
+        <span class="lbl">ルーム番号（数字5桁）で入る</span>
+        <input class="pix code" id="codeIn" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="00000" autocomplete="off" aria-label="ルーム番号">
+        <button class="pix" id="joinBtn">入る</button>
+      </div>
+      <p class="err" id="oErr" hidden></p>
+      <p class="note">いっしょに遊ぶ人も、この画面を開く必要があります。まだ共有していない人は、画面の「共有」から招待してください。</p>
+    </div>
+
+    <div class="panel" id="oCreate" hidden>
+      <h2>ルームをつくる</h2>
+      <div class="gpick" id="gpick" role="group" aria-label="遊ぶゲーム"></div>
+      <div id="bopt" hidden>
+        <div class="row" id="nO"><span class="lbl" id="nOl">崩し床合戦の人数</span>
+          <button class="pix" data-on="2" aria-pressed="false">2人</button>
+          <button class="pix" data-on="3" aria-pressed="false">3人</button>
+          <button class="pix" data-on="4" aria-pressed="true">4人</button></div>
+        <div class="row" id="nB"><span class="lbl">ボンバーラリーの人数</span>
+          <button class="pix" data-n="2" aria-pressed="true">2人</button>
+          <button class="pix" data-n="4" aria-pressed="false">4人 ♦</button></div>
+        <div class="row" style="margin-top:12px"><span class="lbl" id="lvl">人数が足りない席はCPUが入ります。CPUの強さ</span>
+          <button class="pix" data-lv="0" aria-pressed="false" id="lv0">弱い</button>
+          <button class="pix" data-lv="1" aria-pressed="true" id="lv1">普通</button>
+          <button class="pix" data-lv="2" aria-pressed="false" id="lv2">強い</button>
+          <button class="pix" data-lv="3" aria-pressed="false" id="lv3">最強</button></div>
+      </div>
+      <div class="row"><button class="pix go" id="makeBtn">この内容でつくる</button><button class="pix" id="cBack">もどる</button></div>
+      <p class="err" id="cErr" hidden></p>
+    </div>
+
+    <div class="panel" id="oRoom" hidden>
+      <h2 id="rGame"></h2>
+      <div><div class="note" style="text-align:center">ルーム番号</div><div class="big" id="rCode"></div></div>
+      <ul class="players" id="plist"></ul>
+      <p class="note" id="rNote"></p>
+      <div class="row"><button class="pix go" id="startBtn" hidden>はじめる</button><button class="pix" id="leaveBtn">ルームを出る</button></div>
+    </div>
+
+    <div id="oPlay" hidden>
+      <iframe id="oframe" title="オンライン対戦の画面" allow="autoplay"></iframe>
+    </div>
+  </section>
+</div>
+<script src="firebase-config.js"></script>
+<script src="fbroom.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const games={ichigeki:{name:'一閃の見切り',src:'ichigeki.html'},bomber:{name:'ボンバーラリー',src:'bomber.html'},shuriken:{name:'手裏剣道場',src:'shuriken.html'},ochi:{name:'崩し床合戦',src:'ochi.html'},tama:{name:'ぱくぱくたまご',src:'tama.html'},star:{name:'ぶっ飛びスター',src:'star.html'},gun:{name:'ズドン大作戦',src:'gun.html'}};
+const GAMEINFO={
+  ichigeki:{name:'一閃の見切り',sub:'2人・合図で斬る早押し',cap:()=>2},
+  bomber:{name:'ボンバーラリー',sub:'2人か4人（♦）・爆弾を打ち返す',cap:o=>o.n||2},
+  shuriken:{name:'手裏剣道場',sub:'2人・つながった板で的の取り合い',cap:()=>2},
+  ochi:{name:'崩し床合戦',sub:'2〜4人・床を崩して相手を落とす',cap:o=>o.n||4},
+  tama:{name:'ぱくぱくたまご',sub:'2〜4人・たまごを食べた数で勝負',cap:o=>o.n||4},
+  star:{name:'ぶっ飛びスター',sub:'2〜4人・敵を弾き落として点を稼ぐ',cap:o=>o.n||4},
+  gun:{name:'ズドン大作戦',sub:'2〜4人・銃で撃ち合う',cap:o=>o.n||4}};
+
+/* ---------- routing (hash) ---------- */
+let current='';
+function route(){
+  const k=location.hash.slice(1),gm=games[k];
+  if(k!=='online'&&inRoom())leaveRoom();
+  $('hub').hidden=!!gm||k==='online';$('play').hidden=!gm;$('online').hidden=k!=='online';
+  if(gm){
+    $('gname').textContent=gm.name;
+    if($('frame').dataset.k!==k){$('frame').dataset.k=k;$('frame').style.height='760px';$('frame').src=gm.src}
+    scrollTo(0,0);
+  }else{$('frame').dataset.k='';$('frame').src='about:blank'}
+  if(k==='online'&&!inRoom())showOnline('oMenu');
+}
+addEventListener('hashchange',route);
+for(const id of ['frame','oframe'])$(id).addEventListener('load',()=>{try{$(id).contentWindow.focus()}catch(e){}});
+addEventListener('message',e=>{
+  const d=e.data;if(!d)return;
+  for(const id of ['frame','oframe']){
+    if(e.source!==$(id).contentWindow)continue;
+    if(d.type==='h'&&d.h>200)$(id).style.height=Math.ceil(d.h)+'px';
+    if(id==='oframe')fromGame(d);
+  }
+});
+
+/* ---------- online ---------- */
+let roomApi=null,userApi=null,R=null,code='',asHost=false,unsubs=[],peersNow=[],playedRid=0,playing=false,myPeer='',hostGoneAt=0,hostWatch=0,pending=null,seatsSent='';
+let pick={game:'ichigeki',n:2,on:4,lv:1};
+const nick=()=>($('nick').value.trim()||'プレイヤー').slice(0,8);
+const inRoom=()=>!!R;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function showOnline(id){for(const s of ['oMenu','oCreate','oRoom','oPlay'])$(s).hidden=s!==id}
+function say(id,t){const e=$(id);e.hidden=!t;e.textContent=t||''}
+try{$('nick').value=localStorage.getItem('nick')||''}catch(e){}
+(async()=>{
+  try{
+    if(window.FIREBASE_CONFIG&&window.fbRoomApi)roomApi=await fbRoomApi();
+    else{roomApi=await (window.claude&&claude.use('room'));userApi=await (window.claude&&claude.use('user'))}
+  }catch(e){}
+  if(userApi&&!$('nick').value){try{const m=await userApi.me();if(m.name)$('nick').value=m.name.slice(0,8)}catch(e){}}
+  $('oOff').hidden=!!roomApi;$('mkBtn').disabled=$('joinBtn').disabled=!roomApi;
+})();
+$('oback').onclick=()=>{location.hash='home'};
+$('nick').addEventListener('change',()=>{try{localStorage.setItem('nick',$('nick').value.trim())}catch(e){}});
+$('codeIn').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,5)});
+$('mkBtn').onclick=()=>{say('oErr','');showOnline('oCreate');renderPick()};
+$('cBack').onclick=()=>showOnline('oMenu');
+function renderPick(){
+  const box=$('gpick');box.textContent='';
+  for(const [k,v] of Object.entries(GAMEINFO)){
+    const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',pick.game===k);
+    b.textContent=v.name;const s=document.createElement('small');s.textContent=v.sub;b.appendChild(s);
+    b.onclick=()=>{pick.game=k;renderPick()};box.appendChild(b);
+  }
+  const isO=pick.game==='ochi'||pick.game==='tama'||pick.game==='star'||pick.game==='gun',isT=pick.game==='tama';
+  $('bopt').hidden=pick.game!=='bomber'&&!isO;$('nB').hidden=pick.game!=='bomber';$('nO').hidden=!isO;
+  $('nOl').textContent=isT?'ぱくぱくたまごの人数':pick.game==='star'?'ぶっ飛びスターの人数':pick.game==='gun'?'ズドン大作戦の人数':'崩し床合戦の人数';
+  $('lvl').textContent=isT?'人数が足りない席はCPUが入ります。むずかしさ（高いほどたまごが増えます）':'人数が足りない席はCPUが入ります。CPUの強さ';
+  ['やさしい','ふつう','むずかしい','やばやば'].forEach((t,i)=>{$('lv'+i).textContent=isT?t:['弱い','普通','強い','最強'][i]});
+  document.querySelectorAll('[data-on]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.on===pick.on));
+  document.querySelectorAll('[data-n]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===pick.n));
+  document.querySelectorAll('[data-lv]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.lv===pick.lv));
+}
+document.querySelectorAll('[data-on]').forEach(b=>b.onclick=()=>{pick.on=+b.dataset.on;renderPick()});
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{pick.n=+b.dataset.n;renderPick()});
+document.querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{pick.lv=+b.dataset.lv;renderPick()});
+
+/* make a room: pick a free 5-digit number, then become its host */
+$('makeBtn').onclick=async()=>{
+  say('cErr','');$('makeBtn').disabled=true;
+  try{
+    for(let i=0;i<6;i++){
+      const c=String(10000+Math.floor(Math.random()*90000));
+      const r=await roomApi.join('r'+c);
+      await wait(1300);
+      if(r.peers().some(p=>!p.isMe&&p.presence&&p.presence.role==='host')){await r.leave();continue}
+      await openRoom(r,c,true);return;
+    }
+    say('cErr','空いているルーム番号が見つかりませんでした。もう一度試してください。');
+  }catch(e){say('cErr','ルームをつくれませんでした。少し待ってからもう一度試してください。')}
+  finally{$('makeBtn').disabled=false}
+};
+$('joinBtn').onclick=async()=>{
+  const c=$('codeIn').value;say('oErr','');
+  if(!/^\d{5}$/.test(c))return say('oErr','ルーム番号は数字5桁で入れてください。');
+  $('joinBtn').disabled=true;
+  try{
+    const r=await roomApi.join('r'+c);
+    for(let i=0;i<14;i++){await wait(250);if(r.peers().some(p=>!p.isMe&&p.presence&&p.presence.role==='host'))break}
+    if(!r.peers().some(p=>!p.isMe&&p.presence&&p.presence.role==='host')){await r.leave();say('oErr','そのルームは見つかりませんでした。番号を確かめてください。');return}
+    await openRoom(r,c,false);
+  }catch(e){say('oErr','入れませんでした。少し待ってからもう一度試してください。')}
+  finally{$('joinBtn').disabled=false}
+};
+async function openRoom(r,c,host){
+  R=r;code=c;asHost=host;playedRid=0;playing=false;hostGoneAt=0;seatsSent='';
+  try{localStorage.setItem('nick',nick())}catch(e){}
+  const me=r.peers().find(p=>p.isMe&&p.sameTab);myPeer=me?me.peer:'';
+  const base={nm:nick(),jt:Date.now()};
+  await r.presence(host?{...base,role:'host',game:pick.game,opt:{n:pick.game==='ochi'||pick.game==='tama'||pick.game==='star'||pick.game==='gun'?pick.on:pick.n,lv:pick.lv},phase:'lobby',seats:{},rid:0}:{...base,role:'guest'});
+  unsubs.push(r.onPeers(onPeers));
+  hostWatch=setInterval(watchHost,1000);
+  showOnline('oRoom');
+}
+function leaveRoom(){
+  clearInterval(hostWatch);unsubs.forEach(f=>f());unsubs=[];
+  if(R){try{R.leave()}catch(e){}}
+  R=null;code='';playing=false;peersNow=[];pending=null;
+  $('oframe').src='about:blank';
+}
+$('leaveBtn').onclick=()=>{leaveRoom();showOnline('oMenu')};
+const hostPeer=()=>peersNow.find(p=>p.presence&&p.presence.role==='host');
+const players=()=>peersNow.filter(p=>p.presence&&p.presence.nm).sort((a,b)=>(a.presence.role==='host'?-1:b.presence.role==='host'?1:0)||(a.presence.jt||0)-(b.presence.jt||0)||a.peer.localeCompare(b.peer));
+function assignSeats(hp){
+  const cap=GAMEINFO[hp.presence.game].cap(hp.presence.opt||{}),old=hp.presence.seats||{},next={},here=new Set(players().map(p=>p.peer));
+  for(const [peer,s] of Object.entries(old))if(here.has(peer)&&s<cap)next[peer]=s;
+  const used=new Set(Object.values(next));
+  for(const p of players()){
+    if(next[p.peer]!==undefined)continue;
+    for(let s=0;s<cap;s++)if(!used.has(s)){next[p.peer]=s;used.add(s);break}
+  }
+  const j=JSON.stringify(next);
+  if(j!==seatsSent&&j!==JSON.stringify(old)){seatsSent=j;R.presence({seats:next})}
+}
+function onPeers(ch){
+  peersNow=ch.peers;
+  const hp=hostPeer();
+  if(asHost&&hp&&hp.isMe&&(hp.presence.phase==='lobby'))assignSeats(hp);
+  if(hp&&hp.presence.phase==='play'&&hp.presence.rid>playedRid&&!playing){
+    const seat=(hp.presence.seats||{})[myPeer];
+    if(seat!==undefined)startPlay(hp);
+  }
+  if(playing)forwardPeers();else renderRoom();
+}
+function renderRoom(){
+  if(!R||$('oRoom').hidden)return;
+  const hp=hostPeer();
+  $('rCode').textContent=code;
+  if(!hp){$('rNote').textContent='ホストを探しています…';return}
+  const g=GAMEINFO[hp.presence.game]||GAMEINFO.ichigeki,opt=hp.presence.opt||{},cap=g.cap(opt),seats=hp.presence.seats||{};
+  $('rGame').textContent=g.name+(hp.presence.game==='bomber'?'（'+cap+'人'+(cap===4?' ♦':'')+'）':(hp.presence.game==='ochi'||hp.presence.game==='tama'||hp.presence.game==='star'||hp.presence.game==='gun')?'（'+cap+'人）':'');
+  const ul=$('plist');ul.textContent='';
+  const bySeat=[];
+  for(const p of players()){
+    const li=document.createElement('li'),s=seats[p.peer];
+    const a=document.createElement('span');a.className='seat';a.textContent=s===undefined?'観戦':(s+1)+'P';
+    const n=document.createElement('span');n.className='nm';n.textContent=String(p.presence.nm||'');
+    li.append(a,n);
+    if(p.isMe){const t=document.createElement('span');t.className='tag';t.textContent='あなた';li.appendChild(t)}
+    if(p.presence.role==='host'){const t=document.createElement('span');t.className='tag';t.textContent='ホスト';li.appendChild(t)}
+    ul.appendChild(li);if(s!==undefined)bySeat[s]=true;
+  }
+  if(hp.presence.game==='bomber'||hp.presence.game==='ochi'||hp.presence.game==='tama'||hp.presence.game==='star'||hp.presence.game==='gun')for(let s=0;s<cap;s++)if(!bySeat[s]){
+    const li=document.createElement('li'),a=document.createElement('span'),n=document.createElement('span');
+    a.className='seat';a.textContent=(s+1)+'P';n.className='nm';n.textContent='CPU（空き席）';li.append(a,n);ul.appendChild(li);
+  }
+  const mine=seats[myPeer],humans=Object.keys(seats).length;
+  $('startBtn').hidden=!asHost;$('startBtn').disabled=humans<2;
+  if(hp.presence.phase==='play'&&mine===undefined)$('rNote').textContent='この部屋はもう対戦中です。';
+  else if(mine===undefined)$('rNote').textContent='満員のため、この部屋では遊べません。';
+  else if(asHost)$('rNote').textContent=humans<2?'あと1人以上が入るのを待っています。ルーム番号を友だちに伝えてください。':'全員そろったら「はじめる」を押してください。';
+  else $('rNote').textContent='ホストがはじめるのを待っています。';
+}
+$('startBtn').onclick=()=>{const hp=hostPeer();if(hp)R.presence({phase:'play',rid:(hp.presence.rid||0)+1})};
+
+/* ---------- play: the hub relays presence between the game frame and the room ---------- */
+function startPlay(hp){
+  playing=true;playedRid=hp.presence.rid;
+  const p=hp.presence,seats=p.seats||{},names={};
+  for(const q of players())if(seats[q.peer]!==undefined)names[seats[q.peer]]=String(q.presence.nm||'');
+  pending={room:code,game:p.game,role:asHost?'host':'guest',myPeer,mySeat:seats[myPeer],nSeats:GAMEINFO[p.game].cap(p.opt||{}),seats,names,level:(p.opt||{}).lv??1,rid:p.rid};
+  showOnline('oPlay');$('oframe').style.height='760px';$('oframe').src=games[p.game].src;
+}
+function sendToGame(m){try{$('oframe').contentWindow.postMessage(m,'*')}catch(e){}}
+function forwardPeers(){
+  const hp=hostPeer();
+  sendToGame({t:'peers',peers:peersNow.map(p=>({peer:p.peer,isMe:p.isMe,presence:p.presence})),seats:hp?hp.presence.seats||{}:{}});
+}
+function fromGame(d){
+  if(d.t==='ready'&&pending){sendToGame({t:'init',cfg:pending});forwardPeers()}
+  else if(d.t==='set'&&R&&d.patch&&typeof d.patch==='object'){
+    const patch={};for(const k of ['g','a'])if(k in d.patch)patch[k]=d.patch[k];
+    if(Object.keys(patch).length)R.presence(patch).catch(()=>{});
+  }else if(d.t==='quit'){leaveRoom();showOnline('oMenu')}
+}
+function watchHost(){
+  if(!playing)return;
+  if(hostPeer())hostGoneAt=0;
+  else if(!hostGoneAt)hostGoneAt=Date.now();
+  else if(Date.now()-hostGoneAt>4000){leaveRoom();showOnline('oMenu');say('oErr','ホストがいなくなったので、ルームを閉じました。')}
+}
+route();
+
+/* ---------- thumbnails, drawn with rectangles ---------- */
+function disc(px,cx,cy,r,c){for(let dy=-r;dy<=r;dy++){const w=Math.floor(Math.sqrt(r*r-dy*dy));px(cx-w,cy+dy,w*2+1,1,c)}}
+function thumb(id,draw){const g=$(id).getContext('2d');const px=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};draw(px)}
+thumb('t1',px=>{
+  ['#2b1d4e','#4a2560','#7a2f66','#b0415c','#dd6350','#f08c4a'].forEach((c,i)=>px(0,i*8,96,8,c));
+  px(0,48,96,16,'#2a1b30');
+  for(let y=-11;y<=11;y++){const w=Math.floor(Math.sqrt(121-y*y));px(48-w,33+y,w*2,1,'#ffd977')}
+  px(0,40,96,8,'#3a1f45');px(0,46,96,18,'#2a1b30');
+  px(14,36,6,3,'#1b1420');px(13,39,8,9,'#2f6fb0');px(14,48,3,4,'#2d2a4a');px(18,48,3,4,'#2d2a4a');
+  px(76,36,6,3,'#1b1420');px(75,39,8,9,'#4f9d69');px(76,48,3,4,'#2d2a4a');px(80,48,3,4,'#2d2a4a');
+  for(let n=0;n<70;n++)px(10+n,56-Math.floor(n*.55),1,1,'#fff');
+});
+thumb('t3',px=>{
+  px(0,0,96,64,'#3b2a22');for(let x=0;x<96;x+=8)px(x,0,1,46,'#2f2019');
+  px(12,6,72,40,'#1f1510');px(14,8,68,36,'#5a3d2b');
+  [[28,18,'#d8352f','#fff4d6'],[48,18,'#2f6fb0','#f2bd8d'],[68,18,'#ffc94a','#fff4d6'],[28,34,'#23222e','#8d8aa6'],[48,34,'#d8352f','#fff4d6'],[68,34,'#d8352f','#fff4d6']].forEach(([x,y,c,d],i)=>{
+    disc(px,x,y,8,'#2a1d17');disc(px,x,y,6,c);disc(px,x,y,3,d);if(i==0||i==4||i==5)disc(px,x,y,1,c)});
+  px(0,46,96,18,'#8f9a5a');px(0,46,96,2,'#2a1d17');
+  px(42,50,8,3,'#1b1b2a');px(43,51,6,1,'#f2bd8d');px(41,53,10,8,'#2a2a44');px(41,57,10,1,'#e8453c');
+  px(58,40,2,6,'#dfe6f0');px(56,42,6,2,'#dfe6f0');
+});
+thumb('t4',px=>{
+  px(0,0,96,64,'#1c1530');for(let i=0;i<10;i++)px((i*37)%96,(i*13)%10+1,1,1,'#fff4d6');
+  for(let j=0;j<5;j++)for(let i=0;i<7;i++){
+    const x=10+i*11,y=10+j*10,hole=(i==3&&j==2)||(i==3&&j==3)||(i==4&&j==2);
+    if(hole){px(x,y,11,10,'#0d0a18');continue}
+    px(x,y,11,7,(i+j)%2?'#d6b36a':'#c9a15a');px(x,y+7,11,3,'#6b4a2a');
+    if(i==5&&j==1){px(x,y,11,7,'#e8453c');px(x+5,y+1,1,5,'#2a1d17')}}
+  const nin=(x,y,c)=>{px(x+2,y,6,5,'#1b1b2a');px(x+3,y+2,4,2,'#f2bd8d');px(x+8,y+1,3,2,c);px(x+2,y+5,6,5,'#2a2a44');px(x+2,y+7,6,1,c);px(x+3,y+10,2,2,'#1b1b2a');px(x+6,y+10,2,2,'#1b1b2a')};
+  nin(17,6,'#e8453c');nin(61,36,'#4aa3ff');nin(28,36,'#4fd07a');
+});
+thumb('t7',px=>{
+  px(0,0,96,64,'#e9a85a');px(0,40,96,24,'#c9772e');
+  px(6,6,84,52,'#3a2f3f');
+  for(let j=0;j<4;j++)for(let i=0;i<7;i++)px(8+i*12,8+j*12,11,11,(i+j)%2?'#b58a56':'#3d8590');
+  px(6,6,84,1,'#8fe04a');px(6,57,84,1,'#8fe04a');
+  const crate=(x,y)=>{px(x,y+8,12,4,'#7a1d1f');px(x,y,12,9,'#d9453a');px(x+1,y+1,10,1,'#8fe04a');px(x+1,y+7,10,1,'#8fe04a')};
+  crate(20,18);crate(62,26);crate(38,40);px(30,32,20,2,'#d9453a');
+  px(66,12,9,9,'#6cc4ff');px(68,14,5,3,'#1b2038');px(61,16,6,2,'#2a2a38');
+  px(12,42,9,9,'#ffd35a');px(14,44,5,3,'#1b2038');px(20,46,6,2,'#2a2a38');
+  px(28,46,12,1,'#fff4d6');px(42,46,3,3,'#fff4d6');
+  px(52,13,4,6,'#1c3a66');px(53,14,2,4,'#6cf0ff');
+  px(80,40,6,10,'#6cc4ff');
+});
+thumb('t6',px=>{
+  px(0,0,96,64,'#2a1a5e');for(let i=0;i<14;i++)px((i*29)%96,(i*17)%60,1,1,'#fff4d6');
+  for(let y=-26;y<=26;y++){const w=Math.round(Math.sqrt(26*26-y*y));px(48-w,34+y,w*2,1,y<-22?'#e8c36a':'#2d4ea0')}
+  for(let y=-20;y<=20;y+=1){const w=Math.round(Math.sqrt(20*20-y*y));px(48-w,34+y,1,1,'#4fe3ff');px(48+w-1,34+y,1,1,'#4fe3ff')}
+  for(let y=-12;y<=12;y++){const w=Math.round(Math.sqrt(144-y*y));px(48-w,34+y,1,1,'#4fe3ff');px(48+w-1,34+y,1,1,'#4fe3ff')}
+  px(30,28,12,10,'#ffd35a');px(32,30,8,7,'#ffe9a0');px(34,32,2,2,'#2a1433');px(38,32,2,2,'#2a1433');
+  px(56,36,10,10,'#ff8fd0');px(58,38,6,6,'#d63a4a');px(60,40,2,2,'#fff4d6');
+  px(44,20,8,8,'#58e0c8');px(46,22,2,2,'#fff');px(49,22,2,2,'#fff');
+  px(34,26,16,1,'#fff4d6');px(46,26,2,1,'#fff4d6');
+});
+thumb('t5',px=>{
+  px(0,0,96,64,'#2a2250');px(0,0,96,40,'#352b66');for(let i=0;i<9;i++)px((i*37)%96,(i*13)%14+2,1,1,'#fff4d6');
+  px(0,46,96,18,'#4a3a6a');px(0,46,96,2,'#ffc94a');
+  px(8,30,24,16,'#ff8fb1');px(10,28,20,4,'#ff8fb1');px(14,34,3,3,'#2a1433');px(24,34,3,3,'#2a1433');px(17,40,8,4,'#7a1f3a');px(12,46,6,3,'#d65a86');px(22,46,6,3,'#d65a86');
+  px(70,24,18,24,'#4a6fb0');px(72,26,14,8,'#c84a4a');px(66,32,6,6,'#2a2a44');
+  const egg=(x,y)=>{px(x+1,y,4,6,'#fff4d6');px(x,y+1,6,4,'#fff4d6');px(x+2,y+1,1,1,'#ffe9a8')};
+  egg(38,14);egg(52,22);egg(44,30);
+  px(60,10,7,7,'#2a2a3a');px(59,11,9,5,'#2a2a3a');px(62,8,3,2,'#ffc94a');px(63,6,1,2,'#ff6b3a');px(61,12,2,2,'#7a7a9a');
+});
+thumb('t2',px=>{
+  ['#0d0b24','#161339','#1f1a4a','#2c2160','#3b2a6e','#51367a'].forEach((c,i)=>px(0,i*8,96,9,c));
+  for(let i=0;i<12;i++)px((i*37)%96,(i*13)%26+4,1,1,'#fff4d6');
+  for(let y=-7;y<=7;y++){const w=Math.floor(Math.sqrt(49-y*y));px(76-w,16+y,w*2,1,'#f4ecc8')}
+  const tc='#2a1433';px(42,30,2,16,tc);px(52,30,2,16,tc);px(39,28,18,2,tc);px(41,33,14,1,tc);
+  px(0,46,96,18,'#3a2a40');px(0,46,96,1,'#55405a');
+  for(let i=0;i<4;i++)px(i*24+6,3,3,4,'#d8352f');
+  px(14,36,6,3,'#1b1420');px(13,39,8,9,'#2f6fb0');px(22,31,5,7,'#d8352f');px(21,38,2,7,'#8a5a2b');
+  px(76,36,6,3,'#1b1420');px(75,39,8,9,'#b83a3a');
+  for(let y=-4;y<=4;y++){const w=Math.floor(Math.sqrt(16-y*y));px(48-w,24+y,w*2+1,1,'#23222e')}
+  px(47,18,2,3,'#6b5a4a');px(49,16,2,2,'#ffe066');
+});
+</script>
+</body></html>

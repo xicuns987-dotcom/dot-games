@@ -1,0 +1,13 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".read": true,
+        ".write": true,
+        "$peer": {
+          ".validate": "newData.hasChildren() && newData.val().length < 12000"
+        }
+      }
+    }
+  }
+}

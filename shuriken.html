@@ -1,0 +1,453 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手裏剣道場</title>
+<meta name="claude:search" content="ドット絵の忍者が手裏剣を投げて的を撃ち抜く反射神経ゲーム。的が出た場所をすばやくタップかキーで狙う。ひとり修行、CPU戦、ふたり対戦。45秒で高得点を競う。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap">
+<style>
+/* layout: one pixel dojo, a wooden board per player; controls below. Lantern-lit dojo, single look on purpose. */
+:root{--bg:#17122b;--panel:#241c40;--ink:#fff4d6;--dim:#a99fc4;--red:#e8453c;--gold:#ffc94a;color-scheme:dark;--f:'DotGothic16',ui-monospace,monospace}
+html,body{background:var(--bg);color:var(--ink);font-family:var(--f)}
+body{margin:0}
+[hidden]{display:none!important}
+main{max-width:720px;margin:0 auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:14px;text-align:center}
+h1{margin:0;font-size:1.7rem;letter-spacing:.2em;font-weight:400;color:var(--gold)}
+#screen{position:relative;border:4px solid var(--ink);background:#000;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;container-type:inline-size}
+canvas{display:block;width:100%;aspect-ratio:3/2;image-rendering:pixelated}
+.o{position:absolute;pointer-events:none;text-shadow:.4cqw .4cqw 0 #000;white-space:nowrap}
+#top{top:1.5%;left:3%;right:3%;display:flex;justify-content:space-between;font-size:3.4cqw}
+#cnt{left:0;right:0;top:1.5%;font-size:3.4cqw;color:var(--gold)}
+#msg{left:0;right:0;top:36%;font-size:9cqw}
+#sub{left:0;right:0;bottom:0;padding:1.5cqw 0;font-size:3.8cqw;background:rgba(0,0,0,.6)}
+#sub:empty{display:none}
+#after{position:absolute;left:0;right:0;bottom:4%;display:flex;gap:4cqw;justify-content:center}
+#after button{font-size:max(14px,3.8cqw);padding:1.6cqw 3.5cqw}
+.btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+#diff{align-items:center}
+#diff span{width:100%;color:var(--dim)}
+#diff button{padding:8px 12px}
+button{font:1.05rem var(--f);color:var(--ink);background:var(--panel);border:3px solid var(--ink);padding:10px 18px;cursor:pointer;box-shadow:4px 4px 0 #000}
+button:active{transform:translate(3px,3px);box-shadow:1px 1px 0 #000}
+button[aria-pressed=true]{background:var(--red)}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+p{margin:0;color:var(--dim);line-height:1.8;font-size:.92rem}
+</style>
+<main>
+<h1>手裏剣道場</h1>
+<div id="screen" aria-label="道場の画面">
+  <canvas id="c" width="192" height="128"></canvas>
+  <div class="o" id="top"><span id="l"></span><span id="r"></span></div>
+  <div class="o" id="cnt"></div>
+  <div class="o" id="msg" aria-live="polite"></div>
+  <div class="o" id="sub"></div>
+  <div id="after" hidden><button id="again">もう一度</button><button id="quit">やめる</button></div>
+</div>
+<div class="btns">
+  <button id="b1" aria-pressed="true">ひとりで修行</button>
+  <button id="b2" aria-pressed="false">CPUと勝負</button>
+  <button id="b3" aria-pressed="false">ふたりで勝負</button>
+  <button id="snd" aria-pressed="true">音あり</button>
+</div>
+<div class="btns" id="diff" role="group" aria-label="CPUの強さ" hidden>
+  <span>CPUの強さ</span>
+  <button data-d="0" aria-pressed="false">弱い</button>
+  <button data-d="1" aria-pressed="true">普通</button>
+  <button data-d="2" aria-pressed="false">強い</button>
+  <button data-d="3" aria-pressed="false">最強</button>
+</div>
+<p id="help"></p>
+</main>
+<script src="net.js"></script>
+<script>
+const $=id=>document.getElementById(id), g=$('c').getContext('2d');
+const px=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+const disc=(cx,cy,r,c)=>{cx=Math.round(cx);cy=Math.round(cy);for(let dy=-r;dy<=r;dy++){const w=Math.floor(Math.sqrt(r*r-dy*dy));px(cx-w,cy+dy,w*2+1,1,c)}};
+
+/* ---------- rules ---------- */
+const DUR=45000,IMPACT=110,HOLD=200; /* online: scoring waits a moment so a slightly late tap from the other device can still win a close call */
+const COLORS=['#e8453c','#4aa3ff'];
+const levels=[{n:'弱い',react:900,slip:.12},{n:'普通',react:650,slip:.08},{n:'強い',react:450,slip:.04},{n:'最強',react:300,slip:.01}];
+const RANKS=[[13000,'免許皆伝'],[9000,'奥伝'],[6000,'中伝'],[3000,'初伝'],[0,'入門']];
+let mode='solo',level=1,sound=true,state='title',localP=0,np=1,human=[true];
+let names=[],EV=[],evId=0,lastEv=-1,TYPES=['red','gold','jack','friend','bomb'];
+const ev=(k,o)=>{if(NET.on&&NET.isHost){EV.push(Object.assign({i:++evId,k},o));if(EV.length>14)EV.shift()}};
+const snr=(n,o)=>ev('s',Object.assign({n},o));
+const pushFx=(...a)=>{fx.push(...a);a.forEach(f=>ev('fx',Object.assign({},f,{at:Math.round(f.at),x:Math.round(f.x),y:Math.round(f.y)})))};
+let cur={c:0,r:0},boards=[],P=[],evs=[],nextEv=0,startAt=0,pend=[],fx=[],throws=[],timer=[],best=0,newBest=false,winner=-1,endedAt=0,hudKey='';
+try{const v=localStorage.getItem('shurikenLevel');if(v!==null&&levels[+v])level=+v;sound=localStorage.getItem('sound')!=='0';best=+localStorage.getItem('shurikenBest')||0}catch(e){}
+
+/* A deterministic schedule: every board gets the same targets at the same time, so a versus match is fair
+   and an online match only needs to exchange each player's throws. */
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function makeEvents(seed,n,rate){
+  const r=rng(seed),out=[],busy=Array(n).fill(0);let t=900,nextJack=9000+r()*3000;
+  while(t<DUR-700){
+    const prog=t/DUR,k=r();
+    let type=k<.56?'red':k<.70?'gold':k<.85?'friend':'bomb',life;
+    if(t>=nextJack){type='jack';nextJack=t+11000+r()*4000}   /* a few glittering jackpots per match */
+    life=Math.round({red:1900-prog*800,gold:850-prog*150,jack:1400,friend:1700-prog*500,bomb:1700-prog*500}[type]);
+    const free=[...Array(n).keys()].filter(i=>busy[i]<=t),slot=free.length?free[Math.floor(r()*free.length)]:-1;
+    if(slot>=0){out.push({t:Math.round(t),slot,type,life});busy[slot]=t+life+200}
+    t+=(620-prog*300)*(.7+r()*.6)*rate;
+  }
+  return out;
+}
+function setup(){
+  np=mode=='solo'?1:2;
+  human=mode=='solo'?[true]:mode=='cpu'?[true,false]:[true,true];
+  boards=np==1?[{p:0,x:36,w:120,cols:3}]:[{shared:true,x:4,w:184,cols:6}];
+  P=human.map(()=>({score:0,combo:0,cd:0,frozen:0,throwAt:-9999,targets:null}));
+  const shared=Array(boards[0].cols*3).fill(null);   /* in a battle both players see and fight over the same targets */
+  P.forEach(p=>p.targets=np==2?shared:Array(9).fill(null));
+}
+const boardOf=p=>boards[0];
+const slotPos=(b,s)=>({x:b.x+b.w/(2*b.cols)+(s%b.cols)*b.w/b.cols,y:28+Math.floor(s/b.cols)*24});
+const ninjaX=pl=>np==1?boards[0].x+boards[0].w/2-8:(pl==localP?44:132);
+const nameOf=i=>mode=='net'?(names[i]||(i+1)+'P'):mode=='solo'?'あなた':mode=='cpu'?(i==0?'あなた':'CPU'):(i+1)+'P';
+
+/* ---------- sound ---------- */
+let ac,winBus;
+function tone(f,at,d,type,vol,to,out){
+  const t=ac.currentTime+at,o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);
+  if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);
+  a.gain.setValueAtTime(vol,t);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(out||ac.destination);o.start(t);o.stop(t+d);
+}
+function hiss(at,d,from,to,vol){
+  const n=Math.ceil(ac.sampleRate*d),buf=ac.createBuffer(1,n,ac.sampleRate),x=buf.getChannelData(0);
+  for(let i=0;i<n;i++)x[i]=Math.random()*2-1;
+  const src=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain(),t=ac.currentTime+at;
+  src.buffer=buf;f.type='bandpass';f.Q.value=3;f.frequency.setValueAtTime(from,t);f.frequency.exponentialRampToValueAtTime(to,t+d);
+  a.gain.setValueAtTime(vol,t);a.gain.exponentialRampToValueAtTime(.001,t+d);src.connect(f).connect(a).connect(ac.destination);src.start(t);
+}
+function snd(fn){if(!sound)return;try{ac=ac||new AudioContext();ac.resume();fn()}catch(e){}}
+/* v is a volume scale: other players' sounds are quieter than yours */
+const sThrow=v=>snd(()=>{hiss(0,.12,1800,6000,.3*v);tone(700,0,.1,'triangle',.05*v,1500)});
+const sHit=(v,r)=>snd(()=>{tone(950,0,.08,'triangle',.3*v);tone(480,0,.12,'square',.07*v);hiss(0,.05,3000,1500,.3*v);if(r)tone(1568,.05,.3,'sine',.07*v)});
+const sGold=v=>snd(()=>{[1568,2093,2637,3136].forEach((f,i)=>tone(f,i*.05,.5,'sine',.12*v));hiss(0,.08,4000,8000,.25*v);tone(950,0,.08,'triangle',.3*v)});
+const sBad=v=>snd(()=>{tone(130,0,.35,'sawtooth',.25*v,90);tone(98,.12,.35,'sawtooth',.2*v,70)});
+const sBomb=v=>snd(()=>{hiss(0,.5,2500,150,.8*v);tone(100,0,.5,'sine',.6*v,35)});
+const sJack=()=>snd(()=>{[1568,1976,2349,3136,3951].forEach((f,i)=>tone(f,i*.07,.6,'sine',.1));hiss(0,.25,3000,9000,.2)});
+const sMiss=v=>snd(()=>hiss(0,.1,1000,2200,.14*v));
+const sCount=go=>snd(()=>{if(go){hiss(0,.14,2500,9000,.45);[2093,3136,4435].forEach((f,i)=>tone(f,.05,.8-i*.1,'sine',.09-i*.02))}else{tone(150,0,.4,'sine',.5,48);tone(95,0,.2,'triangle',.25,40)}});
+const sEnd=()=>snd(()=>{[0,.18,.36].forEach(at=>tone(150,at,.4,'sine',.45,48));tone(2100,.55,.1,'triangle',.25);tone(2100,.7,.1,'triangle',.25)});
+const winSound=()=>snd(()=>{
+  winBus=ac.createGain();winBus.connect(ac.destination);
+  const play=(f,at,d,type,v,to)=>tone(f,at,d,type,v,to,winBus);
+  const don=(at,v=.5)=>{play(150,at,.45,'sine',v,48);play(95,at,.2,'triangle',v/2,40)};
+  const clack=at=>{play(2100,at,.09,'triangle',.25);play(3350,at,.05,'square',.05)};
+  [0,.14,.28,.38,.46].forEach((at,i)=>don(at,.2+i*.07));don(.62,.6);
+  [[587,.65],[587,.85],[784,1.05],[880,1.35],[784,1.55],[880,1.75],[1175,2.05]].forEach(([f,at],i)=>{
+    const d=i==6?1.8:.5;play(f,at,d,'triangle',.2);play(f*2,at,d*.4,'sine',.07);play(f/2,at,d,'sine',.1)});
+  [.65,1.05,1.55].forEach(at=>don(at,.35));
+  don(2.05,.6);clack(2.05);clack(2.5);clack(2.68);don(2.68,.6);
+});
+
+/* ---------- pixel art ---------- */
+function ninja(x,y,color,pose,now){
+  x=Math.round(x);y=Math.round(y);
+  const arm='#2a2a44';
+  px(x+4,y,8,7,'#1b1b2a');px(x+5,y+3,6,2,'#f2bd8d');px(x+7,y+3,1,2,'#1b1b2a');px(x+10,y+3,1,2,'#1b1b2a');
+  px(x+11,y+1,4,2,color);px(x+13,y+3,2,1,color);
+  px(x+3,y+7,10,8,arm);px(x+3,y+11,10,2,color);
+  px(x+4,y+15,3,4,'#1b1b2a');px(x+9,y+15,3,4,'#1b1b2a');
+  if(pose==1){px(x+12,y+4,4,2,arm);px(x+15,y+2,2,3,'#f2bd8d')}      /* throwing: arm out */
+  else if(pose==2){px(x+12,y+5,2,3,arm);px(x+13,y-5,2,10,arm);px(x+12,y-8,4,4,'#f2bd8d')} /* cheering: fist up */
+  else{px(x+1,y+8,2,6,arm);px(x+13,y+8,2,6,arm)}
+  if(pose==3)for(let i=0;i<3;i++){const a=now/150+i*2.1;px(x+8+Math.cos(a)*7,y-3+Math.sin(a)*2,2,2,'#ffe066')} /* dizzy */
+}
+function star(x,y,t){
+  x=Math.round(x);y=Math.round(y);const c='#dfe6f0';
+  if(Math.floor(t/40)%2){px(x-1,y-3,2,6,c);px(x-3,y-1,6,2,c);px(x,y,1,1,'#6b7a90')}
+  else{px(x-3,y-3,2,2,c);px(x+1,y-3,2,2,c);px(x-3,y+1,2,2,c);px(x+1,y+1,2,2,c);px(x-1,y-1,2,2,'#6b7a90')}
+}
+function targetArt(type,cx,cy,r,now){
+  if(type=='red'){disc(cx,cy,r,'#d8352f');if(r>=7){disc(cx,cy,Math.round(r*.78),'#fff4d6');disc(cx,cy,Math.round(r*.55),'#d8352f');disc(cx,cy,Math.max(1,Math.round(r*.22)),'#fff4d6')}}
+  else if(type=='gold'){disc(cx,cy,r,'#e0a030');disc(cx,cy,Math.round(r*.8),'#ffc94a');disc(cx,cy,Math.round(r*.5),'#fff4d6');
+    if(Math.floor(now/120)%2){px(cx-1,cy-r-3,2,4,'#fff');px(cx+r,cy-3,3,2,'#fff')}}
+  else if(type=='jack'){
+    const f=Math.floor(now/100)%2;
+    disc(cx,cy,r+2,f?'rgba(255,230,120,.35)':'rgba(255,230,120,.15)');
+    disc(cx,cy,r,f?'#ffe066':'#ffc94a');disc(cx,cy,Math.round(r*.82),'#e0a030');disc(cx,cy,Math.round(r*.62),f?'#fff4d6':'#ffe066');disc(cx,cy,Math.round(r*.3),'#d8352f');
+    for(let i=0;i<4;i++){const a=now/180+i*1.57;px(cx+Math.cos(a)*(r+4),cy+Math.sin(a)*(r+4),2,2,'#fff')}
+  }
+  else if(type=='friend'){disc(cx,cy,r,'#2f6fb0');if(r>=7){px(cx-6,cy-5,12,2,'#fff4d6');px(cx-6,cy-3,12,5,'#f2bd8d');px(cx-4,cy-2,2,2,'#1b1420');px(cx+2,cy-2,2,2,'#1b1420');px(cx-2,cy+3,4,1,'#c98f68')}}
+  else{disc(cx,cy+1,Math.max(2,r-2),'#23222e');if(r>=7){px(cx-4,cy-2,2,2,'#8d8aa6');px(cx-1,cy-r-1,3,3,'#6b5a4a');
+    const s=['#ffe066','#ff9a2e','#fff'];px(cx+1+Math.round(Math.sin(now/60)*1),cy-r-4,2,2,s[Math.floor(now/70)%3])}}
+}
+function dojo(){
+  px(0,0,192,128,'#3b2a22');
+  for(let x=0;x<192;x+=12)px(x,0,1,92,'#2f2019');
+  if(np==1)for(const x of [0,158]){px(x,10,34,82,'#e8dcc0');for(let i=0;i<=34;i+=11)px(x+i,10,1,82,'#7a5a3a');for(let j=0;j<=82;j+=14)px(x,10+j,34,1,'#7a5a3a')}
+  px(0,92,192,36,'#8f9a5a');
+  for(let i=0;i<4;i++)px(0,92+i*9,192,1,'#6f7a40');
+  for(let x=0;x<192;x+=48)px(x,92,1,36,'#6f7a40');
+  px(0,92,192,2,'#2a1d17');
+}
+function drawBoard(b,now){
+  const p=P[b.shared?0:b.p],n=b.cols*3;
+  px(b.x-2,12,b.w+4,80,'#1f1510');px(b.x,14,b.w,76,'#5a3d2b');
+  for(let j=26;j<90;j+=12)px(b.x,j,b.w,1,'#4a3223');
+  const keys=b.shared?'QWERTYASDFGHZXCVBN':mode=='solo'?'QWEASDZXC':'';
+  for(let s=0;s<n;s++){
+    const {x,y}=slotPos(b,s);disc(x,y,11,'#2a1d17');disc(x,y,10,'#3c2819');
+    if(keys){g.font='6px sans-serif';g.fillStyle='#8a6a4a';g.fillText(keys[s],x+6,y+13)}
+  }
+  const tgs=state=='title'?demoTargets(now,n):p.targets;
+  tgs.forEach((t,s)=>{
+    if(!t)return;const {x,y}=slotPos(b,s);
+    if(t.hit&&now>=t.hitAt){ /* shards */
+      const k=now-t.hitAt;if(t.type=='bomb')return;
+      const col={red:'#d8352f',gold:'#ffc94a',jack:'#ffe066',friend:'#2f6fb0'}[t.type];
+      for(let i=0;i<7;i++){const a=i*.9;px(x+Math.cos(a)*k*.05,y+Math.sin(a)*k*.05+k*k*.0002,3,3,i%2?col:'#fff4d6')}
+      return;
+    }
+    const age=now-t.born,big=t.type=='jack'?12:9,r=Math.max(2,Math.round(big*Math.min(1,age/140)));
+    targetArt(t.type,x,y,r,now);
+    const rem=state=='title'?.6:Math.max(0,1-age/t.life);
+    px(x-8,y+big+3,16,2,'#000');px(x-8,y+big+3,Math.round(16*rem),2,rem<.3?'#ff5a2e':'#ffc94a');
+  });
+  if(mode=='two'&&state=='play'){ /* 2P keyboard cursor */
+    const {x,y}=slotPos(b,cur.r*b.cols+cur.c);
+    for(let a=0;a<6.28;a+=.35)px(x+Math.cos(a)*13,y+Math.sin(a)*13,2,2,COLORS[1]);
+  }
+}
+function demoTargets(now,n){
+  const a=Array(n).fill(null),k=Math.floor(now/1600);
+  [['red',1],['gold',3],['friend',5],['bomb',7],['red',8],['jack',n-4]].forEach(([type,s],i)=>{a[(s+k)%n]=a[(s+k)%n]||{type,born:now-300-i*100,life:1e9}});
+  return a;
+}
+function draw(now){
+  if(state=='result')return drawResult(now);
+  dojo();
+  if(state=='play'||state=='ready'||state=='end'||state=='title')boards.forEach(b=>drawBoard(b,now));
+  P.forEach((p,pl)=>{
+    const cx=ninjaX(pl),pose=p.frozen>now?3:now-p.throwAt<220?1:0;
+    px(cx+1,113,14,3,'rgba(0,0,0,.3)');
+    ninja(cx,96+(Math.floor(now/500)%2),COLORS[pl],pose,now);
+  });
+  throws.forEach(t=>{
+    const k=(now-t.at)/IMPACT;if(k<0||k>1)return;
+    const b=boardOf(t.pl),{x,y}=slotPos(b,t.slot),sx=ninjaX(t.pl)+8,sy=98;
+    star(sx+(x-sx)*k,sy+(y-sy)*k,now);
+  });
+  fx.forEach(f=>{
+    const k=now-f.at;if(k<0||k>800)return;
+    if(f.boom){disc(f.x,f.y,Math.round(4+k/20),'#ff9a2e');disc(f.x,f.y,Math.round(2+k/40),'#ffe066');return}
+    g.font='9px "DotGothic16",monospace';g.fillStyle='#000';const ty=Math.max(22,f.y-8-k/50);g.fillText(f.text,f.x-9+1,ty+1);g.fillStyle=f.color;g.fillText(f.text,f.x-9,ty);
+  });
+  if(state=='play'){px(0,0,Math.round(192*Math.max(0,1-(now-startAt)/DUR)),2,'#ffc94a')}
+}
+function bigNinja(cx,cy,sc,color,pose,now){g.save();g.translate(cx,cy);g.scale(sc,sc);ninja(-8,-10,color,pose,now);g.restore()}
+function drawResult(now){
+  const w=winner>=0?COLORS[winner]:'#ffc94a';
+  px(0,0,192,128,'#1d1830');g.fillStyle=winner==1?'#2c4a78':'#5a2430';
+  for(let i=0;i<12;i++){const a=i*Math.PI/6+now/4000;g.beginPath();g.moveTo(96,68);g.lineTo(96+Math.cos(a)*170,68+Math.sin(a)*170);g.lineTo(96+Math.cos(a+.26)*170,68+Math.sin(a+.26)*170);g.fill()}
+  px(0,104,192,24,'#1c1222');
+  const hop=Math.round(Math.abs(Math.sin((now-endedAt)/200))*8);
+  if(np==1)bigNinja(96,74-hop,4,COLORS[0],2,now);
+  else if(winner<0){bigNinja(60,80,3,COLORS[0],0,now);bigNinja(132,80,3,COLORS[1],0,now)}
+  else{bigNinja(winner==0?96:140,74-hop,4,COLORS[winner],2,now);bigNinja(winner==0?150:46,86,2,COLORS[1-winner],3,now)}
+  for(let i=0;i<40;i++){const y=(i*31+now/(18+i%5*4))%128,x=(i*47+Math.sin(now/500+i)*8)%192;px(x,y,2,2,['#ffc94a','#ffb3a7','#fff4d6'][i%3])}
+}
+
+/* ---------- game flow ---------- */
+const text=(m,s='')=>{$('msg').textContent=m;$('sub').textContent=s};
+function hud(now){
+  const secs=state=='play'?Math.max(0,Math.ceil((DUR-(now-startAt))/1000)):0;
+  const key=P.map(p=>p.score)+'|'+secs+'|'+state;if(key==hudKey)return;hudKey=key;
+  if(state=='result'){$('l').textContent=$('r').textContent=$('cnt').textContent='';return}
+  if(np==1){$('l').textContent='得点 '+P[0].score;$('r').textContent='最高 '+Math.max(best,P[0].score)}
+  else{const a=localP,b=1-localP;$('l').textContent=nameOf(a)+' '+P[a].score;$('r').textContent=P[b].score+' '+nameOf(b)}
+  $('cnt').textContent=state=='play'?'のこり '+secs:'';
+}
+const HELP={
+  solo:'的が出たら、その場所のキーかタップで手裏剣を投げます。キーは左上からQ W E／A S D／Z X Cの並びです。赤い的は100点で、早く当てるほど高得点。金の的は300点ですがすぐ消えます。ときどき出る大きな金ピカの的は1000点以上です。青い味方の忍者に当てると−200点、爆弾に当てると−100点で1.5秒動けません。何もない所に投げると少し投げられなくなります。連続で当てるとボーナス。45秒の得点で段位が決まります。',
+  cpu:'2枚の板がつながった大きな板で、CPUと同じ的を取り合います。先に当てた方の得点になります。キーは板の並びと同じ配置です（Q W E R T Y／A S D F G H／Z X C V B N）。タップでも狙えます。赤い的は早く当てるほど高得点、金の的は300点。ときどき出る大きな金ピカの的は1000点以上です。青い味方の忍者と爆弾は当てると減点。',
+  two:'2枚の板がつながった大きな板で、同じ的を取り合います。先に当てた方の得点になります。1Pはキーボード（Q W E R T Y／A S D F G H／Z X C V B N が板と同じ並び）、2Pはマウスかタップ、またはカーソルキーで場所を選んでEnterで投げます。赤い的は早く当てるほど高得点、金の的は300点。ときどき出る大きな金ピカの的は1000点以上です。青い味方の忍者と爆弾は当てると減点。'};
+function clearTimers(){timer.forEach(clearTimeout);timer=[]}
+function leaveResult(){$('after').hidden=true;$('msg').style.top='';if(winBus){winBus.disconnect();winBus=null}}
+function title(){
+  clearTimers();leaveResult();setup();state='title';fx=[];throws=[];pend=[];hudKey='';
+  $('diff').hidden=mode!='cpu';
+  document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.d==level));
+  hud(0);text('的を撃ち抜け！','画面をタップしてはじめる');$('help').textContent=HELP[mode];
+}
+function startMatch(){
+  clearTimers();leaveResult();setup();hudKey='';fx=[];throws=[];pend=[];newBest=false;winner=-1;
+  evs=makeEvents((Math.random()*1e9)|0,boards[0].cols*3,np==2?.62:1);nextEv=0;cur={c:0,r:0};state='ready';
+  [['3',0],['2',800],['1',1600]].forEach(([t,ms])=>timer.push(setTimeout(()=>{text(t);sCount(false);snr('c0')},ms)));
+  text('3');sCount(false);snr('c0');
+  timer.push(setTimeout(()=>{text('はじめ！');sCount(true);snr('c1');startAt=performance.now();state='play';timer.push(setTimeout(()=>text(''),700))},2400));
+}
+function spawn(e0){
+  const ev=e0,lv=levels[level],good=ev.type=='red'||ev.type=='gold'||ev.type=='jack';
+  const mk=()=>({type:ev.type,born:startAt+ev.t,life:ev.life,hit:false,cpuAt:1e12});
+  const cpuTime=t=>(good||Math.random()<lv.slip)?t.born+lv.react*(.8+Math.random()*.7):1e12;
+  if(ev.type=='jack'){sJack();snr('jack')}
+  if(np==2){ /* one shared target; the CPU decides when it would go for it */
+    const t=mk();if(!human.every(Boolean))t.cpuAt=cpuTime(t);P[0].targets[ev.slot]=t;return;
+  }
+  const t=mk();P[0].targets[ev.slot]=t;
+}
+function press(pl,slot,now){
+  if(state!='play')return;const p=P[pl];if(!p||now<p.cd||now<p.frozen)return;
+  const t=p.targets[slot],live=t&&!t.hit&&now<t.born+t.life,v=pl==localP||mode=='solo'?1:.45;
+  p.throwAt=now;throws.push({pl,slot,at:now});sThrow(v);ev('th',{pl,slot,at:Math.round(now)});
+  if(live){t.hit=true;t.owner=pl;t.hitAt=now+IMPACT;t.pressAt=now;p.cd=now+160;pend.push({pl,slot,t,at:now+IMPACT+(NET.on?HOLD:0)})}
+  else if(t&&t.hit&&t.owner!=pl&&now-t.pressAt<250){p.cd=now+160;sMiss(v);snr('miss',{pl})} /* the other player was a moment faster */
+  else{p.cd=now+380;p.combo=0;sMiss(v);snr('miss',{pl});const {x,y}=slotPos(boardOf(pl),slot);pushFx({x,y,at:now+IMPACT,text:'はずれ',color:'#a99fc4'})}
+}
+function impact(h){
+  const p=P[h.pl],t=h.t,{x,y}=slotPos(boardOf(h.pl),h.slot),rem=Math.max(0,1-(t.pressAt-t.born)/t.life),v=h.pl==localP||mode=='solo'?1:.45;
+  if(t.type=='red'||t.type=='gold'||t.type=='jack'){
+    const base={red:[100,100],gold:[300,200],jack:[1000,500]}[t.type];
+    p.combo++;const pts=base[0]+Math.round(base[1]*rem)+Math.min(p.combo,10)*10;
+    p.score+=pts;pushFx({x,y,at:h.at,text:'+'+pts,color:t.type!='red'?'#ffe066':np==2?COLORS[h.pl]:'#fff4d6'});
+    t.type=='red'?sHit(v,rem>.8):sGold(v);snr(t.type=='red'?'hit':'gold',{pl:h.pl,r:rem>.8?1:0});
+  }else if(t.type=='friend'){
+    p.score=Math.max(0,p.score-200);p.combo=0;pushFx({x,y,at:h.at,text:'-200',color:'#ff7a6a'});sBad(v);snr('bad',{pl:h.pl});
+  }else{
+    p.score=Math.max(0,p.score-100);p.combo=0;p.frozen=h.at+1500;pushFx({x,y,at:h.at,boom:true},{x,y,at:h.at,text:'-100',color:'#ff7a6a'});sBomb(v);snr('bomb',{pl:h.pl});
+  }
+}
+function update(now){
+  if(state!='play')return;
+  const el=now-startAt;
+  while(nextEv<evs.length&&evs[nextEv].t<=el)spawn(evs[nextEv++]);
+  P.forEach((p,i)=>{
+    p.targets.forEach((t,s)=>{if(t&&((!t.hit&&now>t.born+t.life)||(t.hit&&now>t.hitAt+400)))p.targets[s]=null});
+    if(!human[i]&&now>=p.cd&&now>=p.frozen){
+      const s=p.targets.findIndex(t=>t&&!t.hit&&now>=t.cpuAt&&now<t.born+t.life);
+      if(s>=0)press(i,s,now);
+    }
+  });
+  while(pend.length&&pend[0].at<=now)impact(pend.shift());
+  throws=throws.filter(t=>now-t.at<IMPACT+50);
+  if(el>=DUR)endGame(now);
+}
+function endGame(now){
+  state='end';endedAt=now;sEnd();snr('end');text('そこまで！');
+  timer.push(setTimeout(showResult,1400));
+}
+function showResult(){
+  const sc=P.map(p=>p.score);
+  state='result';endedAt=performance.now();hudKey='';
+  if(np==1){
+    newBest=sc[0]>best&&sc[0]>0;if(newBest){best=sc[0];try{localStorage.setItem('shurikenBest',best)}catch(e){}}
+    const rank=RANKS.find(([m])=>sc[0]>=m)[1];winner=0;
+    text(rank,'得点 '+sc[0]+(newBest?'　自己ベスト！':'　最高 '+best));
+  }else{
+    winner=sc[0]==sc[1]?-1:sc[0]>sc[1]?0:1;
+    text(winner<0?'引き分け':nameOf(winner)+'の勝ち！',sc[0]+' - '+sc[1]);
+  }
+  $('msg').style.top='6%';$('after').hidden=false;$('again').hidden=NET.on&&!NET.isHost;hud(0);winSound();snr('win');
+}
+function loop(){const now=performance.now();if(NET.on&&!NET.isHost)guestTick(now);else update(now);draw(now);hud(now);requestAnimationFrame(loop)}
+
+/* ---------- input & buttons ---------- */
+$('screen').addEventListener('pointerdown',e=>{
+  if(e.target.closest('button'))return;e.preventDefault();
+  if(state=='title')return NET.on||startMatch();
+  const r=$('screen').getBoundingClientRect(),x=(e.clientX-r.left)/r.width*192,y=(e.clientY-r.top)/r.height*128,b=boards[0];
+  if(x<b.x||x>=b.x+b.w||y<14||y>=90)return;
+  const col=Math.min(b.cols-1,Math.floor((x-b.x)/(b.w/b.cols))),row=Math.max(0,Math.min(2,Math.floor((y-16)/24)));
+  /* in a two-player battle the mouse or touch is 2P; the keyboard is 1P */
+  userPress(mode=='two'?1:0,row*b.cols+col,performance.now());
+});
+const K0=['KeyQ','KeyW','KeyE','KeyA','KeyS','KeyD','KeyZ','KeyX','KeyC'];
+const K1=['KeyU','KeyI','KeyO','KeyJ','KeyK','KeyL','KeyM','Comma','Period'];
+const KN=['Numpad7','Numpad8','Numpad9','Numpad4','Numpad5','Numpad6','Numpad1','Numpad2','Numpad3'];
+const KW=['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN'];
+addEventListener('keydown',e=>{
+  if(e.repeat)return;
+  if(state=='title'&&e.code=='Space'){e.preventDefault();return NET.on||startMatch()}
+  if(np==2){
+    const w=KW.indexOf(e.code);
+    if(w>=0){e.preventDefault();return userPress(0,w,performance.now())}
+    if(mode=='two'&&state=='play'){
+      const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code];
+      if(mv){e.preventDefault();cur.c=Math.max(0,Math.min(5,cur.c+mv[0]));cur.r=Math.max(0,Math.min(2,cur.r+mv[1]));return}
+      if(e.code=='Enter'||e.code=='ShiftRight'){e.preventDefault();return userPress(1,cur.r*6+cur.c,performance.now())}
+    }
+    return;
+  }
+  let slot=K0.indexOf(e.code);
+  if(slot<0)slot=K1.indexOf(e.code);
+  if(slot<0)slot=KN.indexOf(e.code);
+  if(slot>=0){e.preventDefault();userPress(0,slot,performance.now())}
+});
+function setMode(m){mode=m;['solo','cpu','two'].forEach((k,i)=>$('b'+(i+1)).setAttribute('aria-pressed',m==k));title()}
+['solo','cpu','two'].forEach((k,i)=>$('b'+(i+1)).onclick=e=>{setMode(k);e.currentTarget.blur()});
+$('snd').onclick=e=>{sound=!sound;try{localStorage.setItem('sound',sound?'1':'0')}catch(x){}
+  if(!sound&&winBus)winBus.disconnect();e.currentTarget.textContent=sound?'音あり':'音なし';e.currentTarget.setAttribute('aria-pressed',sound);e.currentTarget.blur()};
+$('snd').textContent=sound?'音あり':'音なし';$('snd').setAttribute('aria-pressed',sound);
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{level=+b.dataset.d;try{localStorage.setItem('shurikenLevel',level)}catch(e){}b.blur();title()});
+$('again').onclick=e=>{e.currentTarget.blur();startMatch()};
+$('quit').onclick=e=>{e.currentTarget.blur();if(NET.on)NET.quit();else title()};
+/* Hooks for online play: send a player's throw as press(player, slot, time); localP picks whose board sits on the left. */
+/* ---------- online ---------- */
+function userPress(pl,slot,now){
+  if(!NET.on)return press(pl,slot,now);
+  if(NET.isHost)return press(NET.mySeat,slot,now);
+  guestPress(slot,now);
+}
+function guestPress(slot,now){
+  const me=NET.mySeat,p=P[me];
+  if(state!='play'||!p||now<p.cd||now<p.frozen)return;
+  p.cd=now+160;p.throwAt=now;throws.push({pl:me,slot,at:now});sThrow(1);
+  const t=P[0].targets[slot],a={k:'t',slot};
+  if(t&&!t.hit)a.age=Math.round(now-t.born); /* reaction time measured from when this player saw the target */
+  NET.act(a);
+}
+function hostThrow(a,seat){
+  if(!NET.isHost||a.k!=='t'||seat==null||seat<0||seat>1||state!='play')return;
+  const now=performance.now(),slot=a.slot|0;if(slot<0||slot>=P[0].targets.length)return;
+  const t=P[0].targets[slot];let tv=now;
+  if(t&&typeof a.age=='number')tv=Math.min(now,t.born+Math.max(0,Math.min(a.age,t.life+100)));
+  if(t&&t.hit&&t.owner!==seat&&tv<t.pressAt){ /* this tap was earlier than the one that got there first: hand the target over */
+    const q=pend.find(h=>h.t===t);
+    if(q){q.pl=seat;t.owner=seat;t.pressAt=tv;P[seat].throwAt=tv;ev('th',{pl:seat,slot,at:Math.round(performance.now())});return}
+  }
+  press(seat,slot,tv);
+}
+const snapshot=()=>({st:state,sa:Math.round(startAt),ea:Math.round(endedAt),wn:winner,m:$('msg').textContent,sb:$('sub').textContent,mt:$('msg').style.top,
+  sc:P.map(p=>p.score),fz:P.map(p=>Math.round(p.frozen)),
+  tg:P[0].targets.map(t=>t?[Math.max(0,TYPES.indexOf(t.type)),Math.round(t.born),t.life,t.hit?1:0,t.owner??0,Math.round(t.hitAt||0),Math.round(t.pressAt||0)]:0),ev:EV.slice()});
+function playS(e){
+  const v=e.pl===NET.mySeat?1:.45;
+  ({c0:()=>sCount(false),c1:()=>sCount(true),jack:sJack,miss:()=>sMiss(v),hit:()=>sHit(v,!!e.r),gold:()=>sGold(v),bad:()=>sBad(v),bomb:()=>sBomb(v),end:sEnd,win:winSound})[e.n]?.();
+}
+function applySnap(sn){
+  const L=t=>t+NET.off,prev=state;
+  state=sn.st;startAt=L(sn.sa);endedAt=L(sn.ea);winner=sn.wn;
+  sn.sc.forEach((v,i)=>{if(P[i]){P[i].score=v;P[i].frozen=L(sn.fz[i])}});
+  const arr=P[0].targets;
+  sn.tg.forEach((d,i)=>{arr[i]=d?{type:TYPES[d[0]],born:L(d[1]),life:d[2],hit:!!d[3],owner:d[4],hitAt:L(d[5]),pressAt:L(d[6])}:null});
+  if(prev=='result'&&state!='result')leaveResult();
+  text(sn.m,sn.sb);$('msg').style.top=sn.mt;
+  $('after').hidden=state!='result';$('again').hidden=!NET.isHost;
+  const fresh=lastEv<0;
+  (sn.ev||[]).forEach(e=>{if(e.i<=lastEv)return;lastEv=e.i;if(fresh)return;
+    if(e.k=='th'){if(e.pl!==NET.mySeat&&P[e.pl]){const at=L(e.at);P[e.pl].throwAt=at;throws.push({pl:e.pl,slot:e.slot,at});sThrow(.45)}}
+    else if(e.k=='fx')fx.push(Object.assign({},e,{at:L(e.at)}));
+    else if(e.k=='s')playS(e);
+  });
+  if(fresh&&!(sn.ev||[]).length)lastEv=0;
+}
+function guestTick(now){
+  throws=throws.filter(t=>now-t.at<IMPACT+50);fx=fx.filter(f=>now-f.at<900);
+}
+NET.onInit(cfg=>{
+  names=cfg.names||[];mode='net';localP=cfg.mySeat;lastEv=-1;EV=[];
+  ['b1','b2','b3'].forEach(k=>$(k).hidden=true);$('diff').hidden=true;
+  title();
+  $('help').textContent='2人で、同じ大きな板の的を取り合います。先に当てた方の得点になります。キーは板の並びと同じ配置です（Q W E R T Y／A S D F G H／Z X C V B N）。的をタップしても投げられます。赤は100点、金は300点、きらきらの特大の的は1000点以上。味方の的は−200点、爆弾は−100点で少し動けなくなります。';
+  if(NET.isHost){text('はじめるよ！','');NET.host(snapshot);setTimeout(startMatch,1500)}
+  else text('ホストの開始を待っています…','');
+});
+NET.onSnap(applySnap);
+NET.onAct(hostThrow);
+window.shuriken={press,startMatch,setLocalPlayer:p=>{localP=p;setup()}};
+title();loop();
+try{new ResizeObserver(()=>parent.postMessage({type:'h',h:document.body.getBoundingClientRect().height},'*')).observe(document.body)}catch(e){}
+</script>

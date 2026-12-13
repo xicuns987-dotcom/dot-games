@@ -1,0 +1,516 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ボンバーラリー</title>
+<meta name="claude:search" content="ドット絵の羽子板で爆弾を打ち返し合う対戦ゲーム。縮む輪が重なる瞬間にタップして返す。CPU戦とふたり対戦、先に3勝で優勝。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap">
+<style>
+/* layout: one pixel court, controls below. Night festival, single look on purpose. */
+:root{--bg:#17122b;--panel:#241c40;--ink:#fff4d6;--dim:#a99fc4;--red:#e8453c;--gold:#ffc94a;color-scheme:dark;--f:'DotGothic16',ui-monospace,monospace}
+html,body{background:var(--bg);color:var(--ink);font-family:var(--f)}
+body{margin:0}
+[hidden]{display:none!important}
+main{max-width:720px;margin:0 auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:14px;text-align:center}
+h1{margin:0;font-size:1.7rem;letter-spacing:.2em;font-weight:400;color:var(--gold)}
+#screen{position:relative;border:4px solid var(--ink);background:#000;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;container-type:inline-size}
+canvas{display:block;width:100%;aspect-ratio:3/2;image-rendering:pixelated}
+.o{position:absolute;pointer-events:none;text-shadow:.4cqw .4cqw 0 #000;white-space:nowrap}
+#top{top:3%;left:3%;right:3%;display:flex;justify-content:space-between;font-size:3.6cqw}
+#cnt{left:0;right:0;top:11%;font-size:4.4cqw;color:var(--gold)}
+#pop{top:32%;font-size:7cqw;color:var(--gold);opacity:0;translate:-50% 0}
+#pop.show{animation:pop .7s ease-out}
+@keyframes pop{0%{opacity:1;scale:.6}20%{scale:1.2}100%{opacity:0;translate:-50% -4cqw}}
+@media (prefers-reduced-motion:reduce){#pop.show{animation:none;opacity:1}}
+#msg{left:0;right:0;top:22%;font-size:7cqw}
+#sub{left:0;right:0;bottom:0;padding:1.5cqw 0;font-size:3.8cqw;background:rgba(0,0,0,.6)}
+#sub:empty{display:none}
+#after{position:absolute;left:0;right:0;bottom:4%;display:flex;gap:4cqw;justify-content:center}
+#after button{font-size:max(14px,3.8cqw);padding:1.6cqw 3.5cqw}
+.btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+#hitbar button{flex:1 1 0;max-width:260px;font-size:1.2rem;padding:16px 12px;touch-action:manipulation}
+#diff,#hum{align-items:center}
+#diff span,#hum span{width:100%;color:var(--dim)}
+#diff button,#hum button{padding:8px 12px}
+.lab{position:absolute;translate:-50% -50%;font-size:3cqw;pointer-events:none;text-shadow:.4cqw .4cqw 0 #000;white-space:nowrap}
+.lab.me{color:var(--gold)}
+.lab.dead{color:var(--dim);text-decoration:line-through}
+#cnt.corner{left:auto;right:3%;top:auto;bottom:3%;font-size:3.6cqw}
+button{font:1.05rem var(--f);color:var(--ink);background:var(--panel);border:3px solid var(--ink);padding:10px 18px;cursor:pointer;box-shadow:4px 4px 0 #000}
+button:active{transform:translate(3px,3px);box-shadow:1px 1px 0 #000}
+button[aria-pressed=true]{background:var(--red)}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+p{margin:0;color:var(--dim);line-height:1.8;font-size:.92rem}
+</style>
+<main>
+<h1>ボンバーラリー</h1>
+<div id="screen" aria-label="対戦画面">
+  <canvas id="c" width="192" height="128"></canvas>
+  <div class="o" id="top"><span id="l"></span><span id="r"></span></div>
+  <div class="o" id="cnt"></div>
+  <div class="o" id="pop"></div>
+  <div class="o" id="msg" aria-live="polite"></div>
+  <div class="o" id="sub"></div>
+  <div id="after" hidden><button id="again">もう一度戦う</button><button id="quit">やめる</button></div>
+</div>
+<div class="btns" id="hitbar" hidden>
+  <button id="hitL">◀ 左へ返す</button>
+  <button id="hitR">右へ返す ▶</button>
+</div>
+<div class="btns">
+  <button id="b1" aria-pressed="true">CPUと対戦</button>
+  <button id="b2" aria-pressed="false">ふたりで対戦</button>
+  <button id="b4" aria-pressed="false">4人で対戦 ♦</button>
+  <button id="snd" aria-pressed="true">音あり</button>
+</div>
+<div class="btns" id="hum" role="group" aria-label="人間の人数" hidden>
+  <span>人間の人数（残りはCPU）</span>
+  <button data-h="1" aria-pressed="false">1人</button>
+  <button data-h="2" aria-pressed="true">2人</button>
+  <button data-h="3" aria-pressed="false">3人</button>
+  <button data-h="4" aria-pressed="false">4人</button>
+</div>
+<div class="btns" id="diff" role="group" aria-label="CPUの強さ">
+  <span>CPUの強さ</span>
+  <button data-d="0" aria-pressed="false">弱い</button>
+  <button data-d="1" aria-pressed="true">普通</button>
+  <button data-d="2" aria-pressed="false">強い</button>
+  <button data-d="3" aria-pressed="false">最強</button>
+</div>
+<p id="help"></p>
+</main>
+<script src="net.js"></script>
+<script>
+const $=id=>document.getElementById(id), g=$('c').getContext('2d');
+const px=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+const plot=(x,y,c)=>px(Math.round(x/2)*2,Math.round(y/2)*2,2,2,c);
+const disc=(cx,cy,r,c)=>{for(let dy=-r;dy<=r;dy++){const w=Math.floor(Math.sqrt(r*r-dy*dy));px(cx-w,cy+dy,w*2+1,1,c)}};
+const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*2;
+
+/* ---------- rules ---------- */
+const WIN_EARLY=260,LATE=90,PERFECT=70; /* hit window around arrival, in ms */
+const T0=1100,TMIN=330,WINS=3;
+const SEATS=[
+  {name:'風間 蒼',robe:'#2f6fb0',scarf:'#e8453c',bg:'#16335c',ray:'#245690'},
+  {name:'紅葉 茜',robe:'#b83a3a',scarf:'#ffc94a',bg:'#5c1a28',ray:'#8a2c3a'},
+  {name:'若葉 緑',robe:'#3f9a63',scarf:'#fff4d6',bg:'#1b4a2e',ray:'#2a6b43'},
+  {name:'菖蒲 紫',robe:'#8a5bbf',scarf:'#ffc94a',bg:'#3d2663',ray:'#5a3b8f'}];
+const levels=[{n:'弱い',sd:140},{n:'普通',sd:95},{n:'強い',sd:65},{n:'最強',sd:42}];
+/* Seats are fixed numbers 0-3. localSeat is the seat shown at the front (bottom of the screen);
+   every other seat is drawn relative to it, so each player always sees their own fighter in front. */
+let mode=1,humans=2,level=1,sound=true,state='title',localSeat=0,nSeats=2;
+let human=[true,false,false,false],alive=[true,true,true,true];
+try{const v=localStorage.getItem('bomberLevel');if(v!==null&&levels[+v])level=+v;sound=localStorage.getItem('sound')!=='0';
+  const h=+localStorage.getItem('bomberHumans');if(h>=1&&h<=4)humans=h}catch(e){}
+let names=[],fromSeat=0,EV=[],evId=0,lastEv=-1,GRACE=350;
+const ev=(k,seat,x)=>{if(NET.on&&NET.isHost){EV.push({i:++evId,k,s:seat,t:Math.round(performance.now()),x});if(EV.length>10)EV.shift()}};
+let wins=[0,0,0,0],rally=0,target=1,fl={},startT=0,arriveT=0,curT=T0,fuseEnd=0,fuseTotal=1,cpuAt=0,nextTick=0;
+let lock=[0,0,0,0],swingAt=[-9999,-9999,-9999,-9999],loser=0,boomAt=0,ex=96,ey=90,matchWinner=0,endAt=0,timer=0,serveFrom=0,lastFrame=0;
+
+/* slot 0 is the front. 2 seats: left/right. 4 seats: bottom, left, top, right (a diamond). */
+const GEO={
+  2:[{x:26,y:74,flip:false},{x:134,y:74,flip:true}],
+  4:[{x:80,y:88,flip:false},{x:8,y:50,flip:false},{x:80,y:14,flip:true},{x:152,y:50,flip:true}]};
+function geo(seat){
+  const n=nSeats,slot=((seat-localSeat)%n+n)%n,o=GEO[n][slot],d=o.flip?-1:1;
+  return {slot,x:o.x,y:o.y,flip:o.flip,d,hx:o.x+16+d*16,hy:o.y+12};
+}
+const seatOfSlot=s=>(s+localSeat)%nSeats;
+const aliveSeats=()=>[0,1,2,3].filter(i=>i<nSeats&&alive[i]);
+/* 4 players: a fighter can only return the bomb to the neighbour on their own left ('L') or right ('R').
+   Seen from the diamond, left is the next seat round the table and right is the previous one; fallen seats are skipped. */
+const lastDir=['L','L','L','L'];
+function pickTarget(from,dir){
+  if(nSeats==2)return 1-from;
+  const d=dir||(Math.random()<.5?'L':'R'),step=d=='L'?1:3;let s=from;
+  for(let i=0;i<4;i++){s=(s+step)%4;if(s!=from&&alive[s])return s}
+  return from;
+}
+function setupSeats(){
+  if(NET.on){nSeats=NET.cfg.nSeats;human=[0,1,2,3].map(i=>i<nSeats&&(i===NET.mySeat||!!NET.peerOfSeat(i)));alive=[true,true,true,true];wins=[0,0,0,0];return}
+  nSeats=mode==4?4:2;
+  human=[0,1,2,3].map(i=>mode==1?i==0:mode==2?i<2:i<humans);
+  alive=[true,true,true,true];wins=[0,0,0,0];
+}
+const hasCpu=()=>mode==1||(mode==4&&humans<4);
+const seatLabel=i=>NET.on?(human[i]?(names[i]||'？'):'CPU'):!human[i]?'CPU':human.slice(0,nSeats).filter(Boolean).length==1?'あなた':(i+1)+'P';
+
+/* ---------- sound ---------- */
+let ac,winBus;
+function tone(f,at,d,type,vol,to,out){
+  const t=ac.currentTime+at,o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);
+  if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);
+  a.gain.setValueAtTime(vol,t);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(out||ac.destination);o.start(t);o.stop(t+d);
+}
+function hiss(at,d,from,to,vol){
+  const n=Math.ceil(ac.sampleRate*d),buf=ac.createBuffer(1,n,ac.sampleRate),x=buf.getChannelData(0);
+  for(let i=0;i<n;i++)x[i]=Math.random()*2-1;
+  const src=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain(),t=ac.currentTime+at;
+  src.buffer=buf;f.type='bandpass';f.Q.value=3;f.frequency.setValueAtTime(from,t);f.frequency.exponentialRampToValueAtTime(to,t+d);
+  a.gain.setValueAtTime(vol,t);a.gain.exponentialRampToValueAtTime(.001,t+d);src.connect(f).connect(a).connect(ac.destination);src.start(t);
+}
+function snd(fn){if(!sound)return;try{ac=ac||new AudioContext();ac.resume();fn()}catch(e){}}
+const sClack=perfect=>snd(()=>{tone(1900,0,.07,'triangle',.3);tone(950,0,.1,'square',.07);hiss(0,.06,3500,1800,.35);
+  if(perfect){hiss(0,.16,2500,8000,.4);[[2637,.8,.1],[3951,.7,.06]].forEach(([f,d,v])=>tone(f,.04,d,'sine',v))}});
+const sWhiff=()=>snd(()=>hiss(0,.14,1200,3200,.22));
+const sTick=v=>snd(()=>hiss(0,.035,5200,6200,v));
+const sReady=()=>snd(()=>{tone(150,0,.5,'sine',.5,48);tone(95,0,.25,'triangle',.25,40)});
+const sBoom=()=>snd(()=>{hiss(0,.8,3000,120,1);tone(90,0,.9,'sine',.8,28);tone(200,0,.4,'sawtooth',.2,50);tone(150,.05,.5,'triangle',.3,45)});
+const winSound=()=>snd(()=>{
+  winBus=ac.createGain();winBus.connect(ac.destination);
+  const play=(f,at,d,type,v,to)=>tone(f,at,d,type,v,to,winBus);
+  const don=(at,v=.5)=>{play(150,at,.45,'sine',v,48);play(95,at,.2,'triangle',v/2,40)};
+  const clack=at=>{play(2100,at,.09,'triangle',.25);play(3350,at,.05,'square',.05)};
+  [0,.14,.28,.38,.46].forEach((at,i)=>don(at,.2+i*.07));don(.62,.6);
+  [[587,.65],[587,.85],[784,1.05],[880,1.35],[784,1.55],[880,1.75],[1175,2.05]].forEach(([f,at],i)=>{
+    const d=i==6?1.8:.5;play(f,at,d,'triangle',.2);play(f*2,at,d*.4,'sine',.07);play(f/2,at,d,'sine',.1)});
+  [.65,1.05,1.55].forEach(at=>don(at,.35));
+  don(2.05,.6);clack(2.05);clack(2.5);clack(2.68);don(2.68,.6);
+});
+
+/* ---------- pixel art ---------- */
+const body=[
+"......hhhh......",".....hhhhhh.....",".....hhssss.....","....hhhsses.....",".....h.ssss.....","......rrr.......",
+"....kkkwwkk.....","...kkkkkwkkk....","...kkkkkwkkkk...","...kkkkkkkkss...","....kkkkkkk.....","....bbbbbbb.....",
+"...ppppppppp....","...pppppppppp...","..pppppp.ppppp..","..pppp.....pppp.","..ppp.......ppp.",".ooo.........ooo"];
+function sprite(x,y,flip,robe,scarf,cheer){
+  const col={h:'#1b1420',s:'#f2bd8d',e:'#1b1420',r:scarf,k:robe,w:'#fff4d6',b:'#2a1f1c',p:'#2d2a4a',o:'#c9a15a'};
+  const dot=(i,j,c)=>px(x+(flip?15-i:i)*2,y+j*2,2,2,c);
+  body.forEach((row,j)=>[...row].forEach((ch,i)=>{if(cheer&&j==9&&ch=='s')ch='k';if(ch!='.')dot(i,j,col[ch])}));
+  if(cheer){
+    [[10,7],[11,7],[11,6],[12,6],[12,5],[13,5],[12,4],[13,4],[13,3],[12,3]].forEach(([i,j])=>dot(i,j,robe));
+    for(let j=-1;j<3;j++)for(let i=11;i<15;i++)dot(i,j,j==2||i==11?'#c98f68':col.s);
+  }
+}
+function fallen(x,y,robe){
+  px(x,y+30,6,6,'#1b1420');px(x+6,y+31,5,5,'#f2bd8d');px(x+11,y+30,13,6,robe);px(x+24,y+31,12,5,'#2d2a4a');px(x+36,y+32,3,4,'#c9a15a');
+  px(x+14,y+31,3,2,'#000');px(x+26,y+33,2,2,'#000');
+}
+/* hagoita paddle: th is the angle from straight up, positive toward the facing side d */
+function paddle(x,y,th,d,len=10,A=8,B=6){
+  const sx=Math.sin(th)*d,sy=-Math.cos(th),nx=-sy,ny=sx;
+  for(let n=0;n<len;n++)plot(x+sx*n,y+sy*n,'#8a5a2b');
+  for(let a=-A;a<=A;a++)for(let b=-B;b<=B;b++){
+    const e=(a/A)**2+(b/B)**2;if(e>1)continue;
+    plot(x+sx*(len+A+a)+nx*b,y+sy*(len+A+a)+ny*b,e<.06?'#fff4d6':e>.6?'#ffc94a':'#d8352f');
+  }
+}
+function swingTheta(k){
+  if(k<0||k>420)return -.25;
+  if(k<150)return -1.5+2.7*(k/150);
+  return 1.2-1.45*((k-150)/270);
+}
+function bomb(x,y,now){
+  x=Math.round(x);y=Math.round(y);
+  const frac=state=='fly'?Math.max(0,(fuseEnd-now)/fuseTotal):1,hot=frac<.3&&Math.floor(now/(frac<.12?70:140))%2;
+  disc(x,y,5,hot?'#8a1f1f':'#23222e');px(x-3,y-3,2,2,hot?'#ff9a8a':'#8d8aa6');
+  px(x-1,y-8,3,3,'#6b5a4a');px(x,y-10,1,2,'#c9a15a');px(x+1,y-12,1,2,'#c9a15a');
+  const s=['#ffe066','#ff9a2e','#fff','#ff5a2e'];
+  for(let i=0;i<4;i++)px(x+2+Math.round(Math.sin(now/40+i*2)*2),y-13+Math.round(Math.cos(now/35+i*3)*2),1,1,s[(i+Math.floor(now/60))%4]);
+}
+function bg(now){
+  ['#0d0b24','#161339','#1f1a4a','#2c2160','#3b2a6e','#51367a'].forEach((c,i)=>px(0,i*15,192,i==5?17:15,c));
+  for(let i=0;i<34;i++)if(Math.floor(now/450+i)%6)px((i*61)%192,(i*17)%60+14,1,1,'#fff4d6');
+  disc(150,36,13,'#f4ecc8');disc(146,32,3,'#e2d8aa');disc(155,40,2,'#e2d8aa');
+  const tc='#2a1433';px(84,60,4,32,tc);px(104,60,4,32,tc);px(78,56,36,4,tc);px(80,53,32,3,tc);px(82,66,28,3,tc);
+  for(let x=0;x<192;x++)px(x,6+Math.round(5*Math.sin(x/192*Math.PI)),1,1,'#4a3552');
+  for(let i=0;i<8;i++){const x=i*24+12,ly=7+Math.round(5*Math.sin(x/192*Math.PI)),s=Math.round(Math.sin(now/700+i));
+    px(x+s-3,ly+1,6,1,'#ffc94a');px(x+s-3,ly+2,6,8,'#d8352f');px(x+s-1,ly+4,2,4,'#ffd977');px(x+s-3,ly+10,6,1,'#ffc94a')}
+  px(0,92,192,36,'#3a2a40');px(0,92,192,1,'#55405a');
+  for(let r=0;r<3;r++){const y=100+r*9;px(0,y,192,1,'#2b1e30');for(let x=(r%2)*12;x<192;x+=24)px(x,y,1,9,'#2b1e30')}
+}
+/* four players: a paved courtyard seen from above, with a gold diamond (♦) joining the four seats */
+function line(x0,y0,x1,y1,c){const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));for(let i=0;i<=n;i++)px(x0+(x1-x0)*i/n,y0+(y1-y0)*i/n,2,2,c)}
+function bg4(now){
+  px(0,0,192,128,'#33253a');
+  for(let r=0;r<8;r++){const y=r*16;px(0,y,192,1,'#261b2c');for(let x=(r%2)*16;x<192;x+=32)px(x,y,1,16,'#261b2c')}
+  const cx=96,cy=86,w=72,h=36;
+  [[1,'#7a5c2e'],[.72,'#a8802f'],[.4,'#ffc94a']].forEach(([k,c])=>{
+    line(cx,cy-h*k,cx+w*k,cy,c);line(cx+w*k,cy,cx,cy+h*k,c);line(cx,cy+h*k,cx-w*k,cy,c);line(cx-w*k,cy,cx,cy-h*k,c)});
+  disc(cx,cy,3,'#d8352f');
+  for(const [x,y] of [[6,4],[180,4]]){px(x,y+1,6,1,'#ffc94a');px(x,y+2,6,8,'#d8352f');px(x+2,y+4,2,4,'#ffd977');px(x,y+10,6,1,'#ffc94a')}
+}
+function ring(cx,cy,r,c){for(let a=0;a<6.28;a+=.2)px(cx+Math.cos(a)*r,cy+Math.sin(a)*r,2,2,c)}
+function fighter(seat,now){
+  const c=SEATS[seat],G=geo(seat),d=G.d;
+  const dead=mode==4&&!alive[seat],blasted=state=='boom'&&seat==loser;
+  let x=G.x,y=G.y+(['title','ready','fly'].includes(state)&&Math.floor(now/500+seat)%2?1:0);
+  const cheerNow=state=='boom'&&!blasted&&!dead&&mode!=4&&now-boomAt>500;
+  if(blasted&&now-boomAt<450){
+    const p=(now-boomAt)/450;
+    if(mode!=4)x+=(G.slot==0?-1:1)*34*p;
+    y=G.y-Math.round(26*Math.sin(p*Math.PI));
+  }else if(blasted||dead){return fallen(mode==4?G.x:G.x+(G.slot==0?-34:34),G.y,'#3a3444')}
+  px(x+2,G.y+35,28,3,'rgba(0,0,0,.35)');
+  sprite(x,y,G.flip,c.robe,c.scarf,cheerNow);
+  if(cheerNow)paddle(x+(G.flip?5:25),y-2,.3,d,6,7,5);
+  else paddle(x+16+d*10,y+20,swingTheta(now-swingAt[seat]),d);
+}
+function boom(now){
+  const k=now-boomAt;
+  if(k<90)px(0,0,192,128,'#fff');
+  const r=Math.min(38,4+k/9);
+  g.globalAlpha=Math.max(0,Math.min(1,1-(k-350)/450));
+  [[r,'#ff5a2e'],[r*.8,'#ff9a2e'],[r*.55,'#ffe066'],[r*.3,'#fff']].forEach(([rr,c])=>disc(ex,ey,Math.round(rr),c));
+  g.globalAlpha=1;
+  if(k<900)for(let i=0;i<18;i++){const a=i*.35,sp=.07+(i%3)*.04;px(ex+Math.cos(a)*sp*k,ey+Math.sin(a)*sp*k+.00012*k*k,3,3,i%2?'#ff9a2e':'#ffe066')}
+  if(k>250){g.globalAlpha=Math.max(0,.6-(k-250)/1500);for(let i=0;i<4;i++)disc(ex+(i-1.5)*9,ey-(k-250)/18-i*4,8+i,'#17122b');g.globalAlpha=1}
+}
+function bombPos(now){
+  const p=(now-startT)/curT;
+  return [fl.fx+(fl.tx-fl.fx)*p,Math.min(nSeats==4?122:112,fl.fy+(fl.ty-fl.fy)*p-fl.H*4*p*(1-p))];
+}
+function draw(now){
+  if(state=='victory')return drawVictory(now);
+  g.save();
+  if(state=='boom'&&now-boomAt<350)g.translate(Math.round(Math.random()*6-3),Math.round(Math.random()*4-2));
+  if(nSeats==4){
+    bg4(now);
+    [2,1,3,0].forEach(slot=>fighter(seatOfSlot(slot),now)); /* back to front so nearer fighters overlap */
+  }else{bg(now);fighter(0,now);fighter(1,now)}
+  if(state=='fly'){
+    const [bx,by]=bombPos(now);
+    if(nSeats==4)disc(bx,by+16,Math.max(2,Math.round(4)),'rgba(0,0,0,.3)');
+    else disc(bx,110,Math.max(2,Math.round(6-(110-by)/12)),'rgba(0,0,0,.35)');
+    const k=arriveT-now;
+    if((NET.on?target===NET.mySeat:human[target])&&k<WIN_EARLY+80&&k>-LATE)ring(fl.tx,fl.ty,4+Math.max(0,k)/WIN_EARLY*22,Math.abs(k)<=PERFECT?'#ffc94a':'#fff4d6');
+    bomb(bx,by,now);
+  }else if(state=='title'||state=='ready'){bomb(96,(nSeats==4?70:52)+Math.round(Math.sin(now/300)*3),now)}
+  if(state=='boom')boom(now);
+  g.restore();
+}
+function drawVictory(now){
+  const c=SEATS[matchWinner],odd=matchWinner%2==1;
+  px(0,0,192,128,c.bg);g.fillStyle=c.ray;
+  for(let i=0;i<12;i++){const a=i*Math.PI/6+now/4000;g.beginPath();g.moveTo(96,68);g.lineTo(96+Math.cos(a)*170,68+Math.sin(a)*170);g.lineTo(96+Math.cos(a+.26)*170,68+Math.sin(a+.26)*170);g.fill()}
+  px(0,102,192,26,'#1c1222');
+  const hop=Math.round(Math.abs(Math.sin((now-endAt)/200))*6);
+  g.save();g.translate(64,56-hop);g.scale(2,2);
+  sprite(0,0,odd,c.robe,c.scarf,true);paddle(odd?5:25,-2,.3,odd?-1:1,4,6,4);
+  g.restore();
+  for(let i=0;i<40;i++){const y=(i*31+now/(18+i%5*4))%128,x=(i*47+Math.sin(now/500+i)*8)%192;px(x,y,2,2,['#ffc94a','#ffb3a7','#fff4d6'][i%3])}
+}
+
+/* ---------- game flow ---------- */
+const pips=n=>'●'.repeat(n)+'○'.repeat(WINS-n);
+const text=(m,s='')=>{$('msg').textContent=m;$('sub').textContent=s};
+/* name tags around the diamond, one per slot */
+const LABPOS=[[66,90],[12,82],[34,14],[88,82]];
+const labs=[0,1,2,3].map(i=>{const e=document.createElement('div');e.className='lab';e.style.left=LABPOS[i][0]+'%';e.style.top=LABPOS[i][1]+'%';$('screen').appendChild(e);return e});
+function hud(){
+  const four=mode==4;
+  $('top').hidden=four;$('cnt').classList.toggle('corner',four);
+  if(!four){
+    const a=localSeat,b=1-localSeat;
+    $('l').textContent=seatLabel(a)+' '+pips(wins[a]);$('r').textContent=pips(wins[b])+' '+seatLabel(b);
+  }
+  labs.forEach((e,slot)=>{
+    e.hidden=!four||state=='victory';if(!four)return;
+    const seat=seatOfSlot(slot);
+    e.textContent=(seat==localSeat?'▲ ':'')+seatLabel(seat);
+    e.classList.toggle('me',seat==localSeat);e.classList.toggle('dead',!alive[seat]);
+  });
+  $('cnt').textContent=state=='fly'&&rally>0?'ラリー '+rally:'';
+}
+function pop(t,seat){const G=geo(seat),e=$('pop');e.textContent=t;e.style.left=(G.hx/192*100)+'%';e.style.top=Math.max(8,(G.hy-44)/128*100)+'%';e.classList.remove('show');void e.offsetWidth;e.classList.add('show')}
+function leaveVictory(){$('after').hidden=true;$('msg').style.top='';if(winBus){winBus.disconnect();winBus=null}}
+const HELP={
+  1:'爆弾があなたに近づくと輪が縮みます。輪が内側に重なる瞬間にタップかスペースキーで打ち返します。早すぎると空振りで少し動けず、遅れると爆発。ぴったりだと「会心」で爆弾がさらに速くなります。打ち返せなかった側で爆弾が爆発します。先に3回勝てば優勝。',
+  2:'1Pは画面の左半分かAキー、2Pは右半分かLキーで打ち返します。輪が縮んで内側に重なる瞬間に押すのがコツ。早すぎると空振りで少し動けず、遅れると爆発。打ち返せなかった側で爆弾が爆発します。先に3回勝てば優勝。',
+  4:'4人が♦の形に並びます。爆弾は、自分の左隣か右隣のどちらかにだけ返せます。返す向きは自分で選べます（1人なら「左へ返す」「右へ返す」ボタン、または画面の左半分・右半分のタップ、←→キー）。輪が縮んで重なる瞬間に押しましょう。爆発した人は脱落で、最後の1人が優勝。自分のキャラは常に画面の一番手前に表示されます。複数人で遊ぶときの席とキー：1P（下）← →、2P（左）A D、3P（上）J L、4P（右）4 6。画面タップは、自分の三角の中の左側・右側で向きを選びます。'};
+function title(){
+  clearTimeout(timer);leaveVictory();setupSeats();state='title';rally=0;cpuAt=0;
+  $('hum').hidden=mode!=4;$('diff').hidden=!hasCpu();$('hitbar').hidden=!(mode==4&&humans==1);
+  document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.d==level));
+  document.querySelectorAll('[data-h]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.h==humans));
+  hud();text(mode==4?'最後の一人になれ！':'爆弾を打ち返せ！','画面をタップしてはじめる');
+  $('help').textContent=HELP[mode];
+}
+function startMatch(){setupSeats();serveFrom=aliveSeats()[Math.floor(Math.random()*nSeats)];ready()}
+function ready(){
+  clearTimeout(timer);leaveVictory();state='ready';rally=0;cpuAt=0;hud();text('よーい…');sReady();ev('ready');
+  timer=setTimeout(serve,1100);
+}
+function serve(){
+  const now=performance.now(),G=geo(serveFrom);state='fly';rally=0;lock=[0,0,0,0];
+  fuseTotal=1e9;fuseEnd=now+fuseTotal;nextTick=now+300;text(''); /* no fuse: the bomb only goes off when somebody misses */
+  fly(G.hx,G.hy,serveFrom,pickTarget(serveFrom),T0*1.05,now);swingAt[serveFrom]=now;sWhiff();ev('whiff',serveFrom);hud();
+}
+function fly(fx,fy,from,to,T,now){
+  fromSeat=from;target=to;curT=T;startT=now;arriveT=now+T;
+  const G=geo(to);fl={fx,fy,tx:G.hx,ty:G.hy,H:14+T*.03};
+  cpuAt=0;
+  if(!human[to]){const f=1+(T0-T)/700;cpuAt=arriveT-70+gauss()*levels[level].sd*f}
+}
+function press(seat,now,dir){
+  if(state=='title')return startMatch();
+  if(state!='fly'||!alive[seat]||now<lock[seat])return;
+  if(seat!=target){swingAt[seat]=now;lock[seat]=now+300;sWhiff();ev('whiff',seat);return}
+  const dt=now-arriveT;
+  if(dt<-WIN_EARLY){swingAt[seat]=now;lock[seat]=now+450;sWhiff();pop('はやい',seat);ev('early',seat);return}
+  const perfect=Math.abs(dt)<=PERFECT,[bx,by]=bombPos(now);
+  if(dir&&human[seat])lastDir[seat]=dir;
+  const way=human[seat]?lastDir[seat]:undefined;
+  rally++;swingAt[seat]=now;sClack(perfect);pop(perfect?'会心！':'よし',seat);ev('clack',seat,perfect?1:0);
+  fly(bx,by,seat,pickTarget(seat,way),Math.max(TMIN,curT*(perfect?.86:.93)),now);hud();
+}
+function explode(who,now){
+  const [bx,by]=bombPos(now);ex=Math.round(bx);ey=Math.round(Math.min(nSeats==4?118:104,by));
+  state='boom';boomAt=now;loser=who;cpuAt=0;sBoom();ev('boom');
+  if(mode==4)alive[who]=false;else wins[1-who]++;
+  const left=aliveSeats(),over=mode==4?left.length==1:wins[1-who]>=WINS;
+  hud();text(over?'':'ドカーン！');
+  timer=setTimeout(()=>{
+    if(over)return victory(mode==4?left[0]:1-who);
+    serveFrom=mode==4?left[Math.floor(Math.random()*left.length)]:who;ready();
+  },1800);
+}
+function victory(w){
+  state='victory';matchWinner=w;endAt=performance.now();
+  victoryUI();winSound();ev('win');
+}
+function victoryUI(){
+  const w=matchWinner;
+  $('l').textContent=$('r').textContent=$('cnt').textContent='';
+  text((NET.on&&names[w]?names[w]:SEATS[w].name)+'の勝ち！');$('msg').style.top='5%';$('after').hidden=false;
+  $('again').hidden=NET.on&&!NET.isHost;hud();
+}
+function update(now){
+  if(state!='fly')return;
+  const gr=NET.on&&target!==NET.mySeat&&human[target]?GRACE:0; /* a remote player's tap needs time to arrive */
+  if(cpuAt&&now>=cpuAt){const t=cpuAt;cpuAt=0;press(target,t);if(state!='fly')return}
+  if(now>arriveT+LATE+gr)return explode(target,now);
+  if(now>=nextTick){const sp=Math.max(0,Math.min(1,(T0-curT)/(T0-TMIN)));sTick(.05+sp*.05);nextTick=now+380-sp*200}
+}
+function loop(){
+  const now=performance.now(),gap=now-lastFrame;lastFrame=now;
+  if(NET.on&&!NET.isHost){guestTick(now)}
+  else if(gap>250&&state=='fly'){fuseEnd+=gap;arriveT+=gap;startT+=gap;if(cpuAt)cpuAt+=gap;nextTick+=gap;lock=lock.map(v=>v+gap)}
+  else update(now);
+  netTick(now);draw(now);requestAnimationFrame(loop);
+}
+
+/* ---------- input & buttons ---------- */
+/* which seat a tap belongs to, and which way it returns the bomb.
+   One human taps anywhere (left half = left, right half = right). Several humans tap their own triangle of the screen,
+   and left/right is judged from that fighter's own point of view. */
+const humanSeats=()=>NET.on?[NET.mySeat]:[0,1,2,3].filter(i=>i<nSeats&&human[i]);
+function tapSeat(cx,cy){
+  const r=$('screen').getBoundingClientRect(),nx=(cx-r.left)/r.width*2-1,ny=(cy-r.top)/r.height*2-1;
+  if(NET.on)return [NET.mySeat,nx<0?'L':'R'];
+  if(mode==1)return [0];
+  if(mode==2)return [seatOfSlot(nx<0?0:1)];
+  const hs=humanSeats();
+  const slot=hs.length==1?geo(hs[0]).slot:Math.abs(ny)>Math.abs(nx)?(ny>0?0:2):(nx<0?1:3);
+  return [seatOfSlot(slot),[nx<0,ny<0,nx>0,ny>0][slot]?'L':'R'];
+}
+$('screen').addEventListener('pointerdown',e=>{
+  if(e.target.closest('button'))return;e.preventDefault();
+  const [seat,dir]=tapSeat(e.clientX,e.clientY);userPress(seat,performance.now(),dir);
+});
+/* 4 players: each seat has its own pair of keys (left, right) */
+const KEYS={ArrowLeft:[0,'L'],ArrowRight:[0,'R'],KeyA:[1,'L'],KeyD:[1,'R'],KeyJ:[2,'L'],KeyL:[2,'R'],Digit4:[3,'L'],Digit6:[3,'R'],Numpad4:[3,'L'],Numpad6:[3,'R']};
+addEventListener('keydown',e=>{
+  if(e.repeat)return;
+  if(e.target.tagName=='BUTTON'&&(e.code=='Space'||e.code=='Enter'))return;
+  let s=-1,dir;
+  if(NET.on){const alt={KeyZ:'L',KeyX:'R',ArrowLeft:'L',ArrowRight:'R',KeyA:'L',KeyD:'R',KeyJ:'L',KeyL:'R'}[e.code];
+    if(alt||['Space','Enter'].includes(e.code)){e.preventDefault();userPress(NET.mySeat,performance.now(),alt)}return}
+  if(mode==1)s=['Space','Enter','KeyA','KeyL'].includes(e.code)?0:-1;
+  else if(mode==2)s=e.code=='KeyA'?0:e.code=='KeyL'?1:-1;
+  else{
+    const hs=humanSeats(),k=KEYS[e.code];
+    if(hs.length==1){ /* a lone player may use any left/right pair */
+      const alt={KeyZ:'L',KeyX:'R',ArrowLeft:'L',ArrowRight:'R',KeyA:'L',KeyD:'R'}[e.code];
+      if(alt){s=hs[0];dir=alt}else if(['Space','Enter'].includes(e.code))s=hs[0];
+    }else if(k&&human[k[0]]){s=k[0];dir=k[1]}
+  }
+  if(s<0){if(state=='title'&&e.code=='Space'){e.preventDefault();press(0,performance.now())}return}
+  e.preventDefault();userPress(s,performance.now(),dir);
+});
+['L','R'].forEach(d=>$('hit'+d).addEventListener('pointerdown',e=>{
+  e.preventDefault();const hs=humanSeats();if(hs.length)userPress(hs[0],performance.now(),d);
+}));
+function setMode(m){mode=m;[1,2,4].forEach(k=>$('b'+k).setAttribute('aria-pressed',m==k));title()}
+[1,2,4].forEach(k=>$('b'+k).onclick=e=>{setMode(k);e.currentTarget.blur()});
+$('snd').onclick=e=>{sound=!sound;try{localStorage.setItem('sound',sound?'1':'0')}catch(x){}
+  if(!sound&&winBus)winBus.disconnect();e.currentTarget.textContent=sound?'音あり':'音なし';e.currentTarget.setAttribute('aria-pressed',sound);e.currentTarget.blur()};
+$('snd').textContent=sound?'音あり':'音なし';$('snd').setAttribute('aria-pressed',sound);
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{level=+b.dataset.d;try{localStorage.setItem('bomberLevel',level)}catch(e){}b.blur();title()});
+document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{humans=+b.dataset.h;try{localStorage.setItem('bomberHumans',humans)}catch(e){}b.blur();title()});
+$('again').onclick=e=>{e.currentTarget.blur();startMatch()};
+$('quit').onclick=e=>{e.currentTarget.blur();if(NET.on)NET.quit();else title()};
+
+/* Hooks for online play: a remote player's tap is press(theirSeat, time); setLocalSeat puts that seat at the front. */
+/* ---------- online ---------- */
+function userPress(seat,now,dir){
+  if(NET.on&&!NET.isHost)return guestPress(dir);
+  press(seat,now,dir);
+}
+function guestPress(dir){
+  const now=performance.now(),me=NET.mySeat;
+  if(state!='fly'||now<lock[me])return;
+  swingAt[me]=now;lock[me]=now+150;
+  const a={k:'p',seat:me};if(dir)a.dir=dir;
+  if(target===me)a.dt=Math.round(now-arriveT); /* timing measured against the arrival this player actually saw */
+  NET.act(a);
+}
+function hostPress(a,seat){
+  if(!NET.isHost||a.k!=='p'||seat==null||seat!==a.seat||state!='fly')return;
+  const now=performance.now();let t=now;
+  if(target===seat&&typeof a.dt=='number'){if(a.dt>LATE+15)return;t=Math.min(now,arriveT+Math.max(-WIN_EARLY-200,a.dt))}
+  press(seat,t,a.dir=='L'||a.dir=='R'?a.dir:undefined);
+}
+function netTick(now){
+  if(!NET.on||!NET.isHost)return;
+  for(let i=0;i<nSeats;i++){const h=i===NET.mySeat||!!NET.peerOfSeat(i);if(h!==human[i]){human[i]=h;
+    if(!h&&state=='fly'&&target===i&&!cpuAt)cpuAt=arriveT-70+gauss()*levels[level].sd;hud()}}
+}
+const snapshot=()=>({st:state,tg:target,fr:fromSeat,sT:Math.round(startT),a:Math.round(arriveT),cT:Math.round(curT),fe:Math.round(fuseEnd),ft:Math.round(fuseTotal),
+  ra:rally,lo:loser,mw:matchWinner,bt:Math.round(boomAt),ea:Math.round(endAt),al:alive.map(Number),w:wins.slice(),hm:human.map(Number),ev:EV.slice()});
+function playEv(e){
+  const t=e.t+NET.off;
+  if(e.k=='ready')sReady();
+  else if(e.k=='whiff'){swingAt[e.s]=t;sWhiff()}
+  else if(e.k=='early'){swingAt[e.s]=t;sWhiff();pop('はやい',e.s)}
+  else if(e.k=='clack'){swingAt[e.s]=t;sClack(!!e.x);pop(e.x?'会心！':'よし',e.s)}
+  else if(e.k=='boom')sBoom();
+  else if(e.k=='win')winSound();
+}
+function applySnap(s){
+  const L=t=>t+NET.off,prev=state;
+  state=s.st;target=s.tg;fromSeat=s.fr;curT=s.cT;startT=L(s.sT);arriveT=L(s.a);fuseEnd=L(s.fe);fuseTotal=s.ft;
+  rally=s.ra;loser=s.lo;matchWinner=s.mw;boomAt=L(s.bt);endAt=L(s.ea);alive=s.al.map(Boolean);wins=s.w.slice();human=s.hm.map(Boolean);
+  const A=geo(s.fr),B=geo(s.tg);fl={fx:A.hx,fy:A.hy,tx:B.hx,ty:B.hy,H:14+s.cT*.03};
+  if(state!=prev){
+    if(state=='ready'){leaveVictory();text('よーい…')}
+    else if(state=='fly')text('');
+    else if(state=='boom'){
+      const [bx,by]=bombPos(boomAt);ex=Math.round(bx);ey=Math.round(Math.min(nSeats==4?118:104,by));
+      const left=aliveSeats(),over=nSeats==4?left.length==1:wins.some(v=>v>=WINS);text(over?'':'ドカーン！');
+    }else if(state=='victory')victoryUI();
+  }
+  const fresh=lastEv<0;
+  (s.ev||[]).forEach(e=>{if(e.i>lastEv){if(!fresh)playEv(e);lastEv=e.i}});
+  if(fresh&&!(s.ev||[]).length)lastEv=0;
+  hud();
+}
+function guestTick(now){
+  if(state!='fly')return;
+  if(now>=nextTick){const sp=Math.max(0,Math.min(1,(T0-curT)/(T0-TMIN)));sTick(.05+sp*.05);nextTick=now+380-sp*200}
+}
+NET.onInit(cfg=>{
+  names=cfg.names||[];localSeat=cfg.mySeat;nSeats=cfg.nSeats;mode=nSeats==4?4:2;level=cfg.level??1;
+  ['b1','b2','b4'].forEach(k=>$(k).hidden=true);$('hum').hidden=true;$('diff').hidden=true;$('hitbar').hidden=nSeats!=4;
+  setupSeats();lastEv=-1;EV=[];state='title';hud();
+  $('help').textContent=nSeats==4?'輪が縮んで重なる瞬間に、タップかスペースキーで打ち返します。左右どちらの隣へ返すかは、画面の左半分・右半分のタップ、←→キー、下のボタンで選べます。爆発した人は脱落で、最後の1人が優勝です。':'輪が縮んで重なる瞬間に、タップかスペースキーで打ち返します。早すぎると空振りで少し動けず、遅れると爆発。先に3回勝てば優勝です。';
+  if(NET.isHost){text('よーい…','');NET.host(snapshot);setTimeout(startMatch,1500)}
+  else text('ホストの開始を待っています…','');
+});
+NET.onSnap(applySnap);
+NET.onAct(hostPress);
+NET.onPeers(()=>netTick(performance.now()));
+window.bomber={press,startMatch,setLocalSeat:s=>{localSeat=s;hud()},setHuman:(seat,v)=>{human[seat]=!!v;hud()}};
+title();loop();
+/* tell the page around us how tall we are */
+try{new ResizeObserver(()=>parent.postMessage({type:'h',h:document.body.getBoundingClientRect().height},'*')).observe(document.body)}catch(e){}
+</script>
